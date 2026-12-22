@@ -10,6 +10,7 @@ from platform import python_version
 from typing import Annotated
 
 import typer
+from chromadb.errors import ChromaError
 from dotenv import load_dotenv
 from langchain_chroma import Chroma
 from openai import APIConnectionError
@@ -17,7 +18,11 @@ from openai import APIConnectionError
 from archivist import pipeline
 from archivist.config import Settings, get_settings
 from archivist.index_profile import INDEX_PACKAGE_NAMES, IndexProfile
-from archivist.indexing import get_embeddings, get_vector_store
+from archivist.indexing import (
+    get_embeddings,
+    get_existing_vector_store,
+    get_vector_store,
+)
 from archivist.qa import get_chat_model
 from archivist.registry import initialize_registry, list_records
 from archivist.splitting import SEPARATORS
@@ -189,3 +194,34 @@ def list_documents() -> None:
             f"{record.source} | {record.content_hash[:12]} | {record.ingested_at}"
         )
     typer.echo(f"Documents: {len(records)}")
+
+
+@app.command("remove")
+def remove_document(
+    source: Annotated[
+        Path, typer.Argument(help="Source path to remove from the index.")
+    ],
+) -> None:
+    """Remove indexed chunks and records, preserving the original file."""
+    settings = get_settings()
+    registry_path = settings.storage_dir / "registry.sqlite3"
+    if not registry_path.is_file():
+        typer.echo("Error: index registry is missing.", err=True)
+        raise typer.Exit(code=1)
+
+    canonical_source = str(source.expanduser().resolve())
+    uri = registry_path.resolve().as_uri() + "?mode=rw"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as registry:
+            registry.execute("SELECT source FROM documents LIMIT 0")
+            registry.execute("SELECT source FROM chunk_manifests LIMIT 0")
+            store = get_existing_vector_store(settings.storage_dir / "chroma")
+            result = pipeline.remove_document(canonical_source, store, registry)
+    except (sqlite3.Error, ChromaError, ValueError, RuntimeError) as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from None
+
+    if result.chunks or result.records_removed:
+        typer.echo(f"Removed {canonical_source} ({result.chunks} chunks).")
+    else:
+        typer.echo(f"Document not found in index: {canonical_source}")

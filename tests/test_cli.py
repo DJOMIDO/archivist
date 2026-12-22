@@ -14,9 +14,11 @@ from typer.testing import CliRunner
 from archivist.cli import app
 from archivist.config import get_settings
 from archivist.index_profile import IndexProfile
+from archivist.indexing import get_existing_vector_store
 from archivist.metadata import FileMetadata
 from archivist.registry import (
     ensure_index_profile,
+    get_chunk_manifest,
     get_index_profile,
     get_record,
     initialize_registry,
@@ -359,3 +361,145 @@ def test_list_command_is_read_only_and_offline(tmp_path, monkeypatch, state):
     else:
         assert path.read_bytes() == before
     assert not (storage / "chroma").exists()
+
+
+@pytest.fixture
+def removal_index(tmp_path, monkeypatch):
+    storage = tmp_path / "storage"
+    monkeypatch.setenv("ARCHIVIST_STORAGE_DIR", str(storage))
+    embeddings = DeterministicFakeEmbedding(size=16)
+    monkeypatch.setattr("archivist.cli.get_embeddings", lambda *args: embeddings)
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    target = notes / "a.md"
+    other = notes / "b.md"
+    target.write_text("Target document.", encoding="utf-8")
+    other.write_text("Other document.", encoding="utf-8")
+    result = runner.invoke(app, ["ingest", str(notes)])
+    assert result.exit_code == 0, result.exception
+    return target, other, storage
+
+
+@pytest.mark.parametrize("original_exists", [False, True])
+def test_remove_command_is_offline_and_preserves_other_sources(
+    removal_index, tmp_path, monkeypatch, original_exists
+):
+    target, other, storage = removal_index
+    source = str(target.resolve())
+    with closing(sqlite3.connect(storage / "registry.sqlite3")) as registry:
+        profile_before = get_index_profile(registry)
+        other_before = get_record(registry, str(other.resolve()))
+    if not original_exists:
+        target.unlink()
+    monkeypatch.chdir(tmp_path)
+    factories = []
+    for name in (
+        "archivist.cli.get_embeddings",
+        "archivist.cli.get_chat_model",
+        "archivist.cli.open_vector_store",
+    ):
+        factory = Mock(side_effect=AssertionError(f"{name} should not run"))
+        monkeypatch.setattr(name, factory)
+        factories.append(factory)
+
+    result = runner.invoke(app, ["remove", str(target.relative_to(tmp_path))])
+
+    assert result.exit_code == 0, result.exception
+    assert f"Removed {source} (1 chunks)." in result.output
+    assert target.exists() is original_exists
+    if original_exists:
+        assert target.read_text(encoding="utf-8") == "Target document."
+    assert other.read_text(encoding="utf-8") == "Other document."
+    with closing(sqlite3.connect(storage / "registry.sqlite3")) as registry:
+        assert get_record(registry, source) is None
+        assert get_chunk_manifest(registry, source) is None
+        assert get_record(registry, str(other.resolve())) == other_before
+        assert get_index_profile(registry) == profile_before
+    store = get_existing_vector_store(storage / "chroma")
+    assert store.get(where={"source": source}, include=[])["ids"] == []
+    assert store.get(where={"source": str(other.resolve())}, include=[])["ids"]
+
+    repeated = runner.invoke(app, ["remove", source])
+    assert repeated.exit_code == 0, repeated.exception
+    assert f"Document not found in index: {source}" in repeated.output
+    for factory in factories:
+        factory.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("state", "message"),
+    [
+        ("missing_registry", "index registry is missing"),
+        ("missing_tables", "no such table: documents"),
+        ("corrupt_registry", "file is not a database"),
+        ("missing_vectors", "Vector index is missing"),
+    ],
+)
+def test_remove_refuses_unavailable_storage_without_modifying_it(
+    tmp_path, monkeypatch, state, message
+):
+    storage = tmp_path / "storage"
+    path = storage / "registry.sqlite3"
+    target = tmp_path / "note.md"
+    monkeypatch.setenv("ARCHIVIST_STORAGE_DIR", str(storage))
+    if state != "missing_registry":
+        storage.mkdir()
+        if state == "corrupt_registry":
+            path.write_text("not a SQLite database", encoding="utf-8")
+        else:
+            with closing(sqlite3.connect(path)) as registry:
+                if state == "missing_vectors":
+                    initialize_registry(registry)
+                    save_record(
+                        registry,
+                        FileMetadata(
+                            str(target.resolve()),
+                            "a" * 64,
+                            "2026-12-22T12:00:00+00:00",
+                        ),
+                    )
+    before = path.read_bytes() if path.exists() else None
+    factories = []
+    for name in (
+        "archivist.cli.get_embeddings",
+        "archivist.cli.get_chat_model",
+        "archivist.cli.open_vector_store",
+    ):
+        factory = Mock(side_effect=AssertionError(f"{name} should not run"))
+        monkeypatch.setattr(name, factory)
+        factories.append(factory)
+
+    result = runner.invoke(app, ["remove", str(target)])
+
+    assert result.exit_code == 1
+    assert "Error:" in result.output
+    assert message in result.output
+    assert "Traceback" not in result.output
+    assert "Removed " not in result.output
+    if before is None:
+        assert not storage.exists()
+    else:
+        assert path.read_bytes() == before
+    assert not (storage / "chroma").exists()
+    for factory in factories:
+        factory.assert_not_called()
+
+
+def test_remove_reports_pipeline_failure_without_claiming_success(
+    removal_index, monkeypatch
+):
+    target, _, storage = removal_index
+    path = storage / "registry.sqlite3"
+    before = path.read_bytes()
+    remove = Mock(side_effect=RuntimeError("simulated removal failure"))
+    monkeypatch.setattr("archivist.pipeline.remove_document", remove)
+
+    result = runner.invoke(app, ["remove", str(target)])
+
+    assert result.exit_code == 1
+    assert "Error: simulated removal failure" in result.output
+    assert "Traceback" not in result.output
+    assert "Removed " not in result.output
+    remove.assert_called_once()
+    assert path.read_bytes() == before
+    assert target.read_text(encoding="utf-8") == "Target document."

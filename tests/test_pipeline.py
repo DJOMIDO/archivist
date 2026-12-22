@@ -17,6 +17,7 @@ from archivist.index_profile import IndexProfile
 from archivist.indexing import index_chunks
 from archivist.metadata import build_file_metadata, hash_file
 from archivist.registry import (
+    delete_file_records,
     ensure_index_profile,
     get_chunk_manifest,
     get_index_profile,
@@ -737,3 +738,107 @@ def test_changed_file_replacement_and_cleanup_retry(
     )
     assert repeated == pipeline.IngestResult(documents=0, chunks=0, skipped_files=1)
     assert tuple(registry.iterdump()) == after
+
+
+@pytest.fixture
+def removal_source(notes, store, registry):
+    pipeline.ingest(
+        notes,
+        store,
+        1000,
+        100,
+        ingested_at=datetime(2026, 12, 22, 12, tzinfo=UTC),
+        registry=registry,
+    )
+    return str((notes / "redis.md").resolve())
+
+
+@pytest.mark.parametrize("state", ["both", "registry_only", "vectors_only", "missing"])
+def test_remove_document_handles_partial_states(
+    removal_source, notes, store, registry, state
+):
+    source = removal_source
+    other = str((notes / "git.md").resolve())
+    other_before = store.get(
+        where={"source": other}, include=["documents", "metadatas"]
+    )
+    record_before = get_record(registry, other)
+    manifest_before = get_chunk_manifest(registry, other)
+    original = Path(source).read_bytes()
+    if state in {"registry_only", "missing"}:
+        store.delete(ids=store.get(where={"source": source}, include=[])["ids"])
+    if state in {"vectors_only", "missing"}:
+        delete_file_records(registry, source)
+
+    result = pipeline.remove_document(source, store, registry)
+
+    assert result == pipeline.RemoveResult(
+        chunks=int(state in {"both", "vectors_only"}),
+        records_removed=state in {"both", "registry_only"},
+    )
+    assert store.get(where={"source": source}, include=[])["ids"] == []
+    assert get_record(registry, source) is None
+    assert get_chunk_manifest(registry, source) is None
+    assert get_record(registry, other) == record_before
+    assert get_chunk_manifest(registry, other) == manifest_before
+    assert (
+        store.get(where={"source": other}, include=["documents", "metadatas"])
+        == other_before
+    )
+    assert Path(source).read_bytes() == original
+    assert pipeline.remove_document(source, store, registry) == pipeline.RemoveResult(
+        0, False
+    )
+
+
+@pytest.mark.parametrize("silent", [False, True])
+def test_vector_removal_failure_preserves_registry_and_allows_retry(
+    removal_source, store, registry, monkeypatch, silent
+):
+    before = tuple(registry.iterdump())
+    delete = (
+        Mock(return_value=None)
+        if silent
+        else Mock(side_effect=RuntimeError("simulated vector failure"))
+    )
+    error = ValueError if silent else RuntimeError
+    message = "Source chunks remain" if silent else "simulated vector failure"
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "delete", delete)
+        with pytest.raises(error, match=message):
+            pipeline.remove_document(removal_source, store, registry)
+        delete.assert_called_once()
+    assert tuple(registry.iterdump()) == before
+
+    assert pipeline.remove_document(
+        removal_source, store, registry
+    ) == pipeline.RemoveResult(1, True)
+
+
+def test_registry_removal_failure_allows_retry_after_vectors_are_gone(
+    removal_source, store, registry
+):
+    with registry:
+        registry.execute(
+            """
+            CREATE TRIGGER reject_source_delete
+            BEFORE DELETE ON documents
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated registry failure');
+            END
+            """
+        )
+    before = tuple(registry.iterdump())
+
+    with pytest.raises(sqlite3.IntegrityError, match="simulated registry failure"):
+        pipeline.remove_document(removal_source, store, registry)
+
+    assert store.get(where={"source": removal_source}, include=[])["ids"] == []
+    assert tuple(registry.iterdump()) == before
+    with registry:
+        registry.execute("DROP TRIGGER reject_source_delete")
+    assert pipeline.remove_document(
+        removal_source, store, registry
+    ) == pipeline.RemoveResult(0, True)
+    assert get_record(registry, removal_source) is None
+    assert get_chunk_manifest(registry, removal_source) is None

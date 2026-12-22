@@ -205,3 +205,13 @@ def list_records(connection: sqlite3.Connection) -> list[FileMetadata]:
         FileMetadata(source=source, content_hash=content_hash, ingested_at=ingested_at)
         for source, content_hash, ingested_at in rows
     ]
+
+
+def delete_file_records(connection: sqlite3.Connection, source: str) -> bool:
+    """Delete a source's file record and manifest atomically; report any removal."""
+    with connection:
+        manifest = connection.execute(
+            "DELETE FROM chunk_manifests WHERE source = ?", (source,)
+        )
+        record = connection.execute("DELETE FROM documents WHERE source = ?", (source,))
+    return manifest.rowcount > 0 or record.rowcount > 0

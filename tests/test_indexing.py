@@ -2,6 +2,8 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
+from chromadb.errors import ChromaError
+from langchain_chroma import Chroma
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from pydantic import SecretStr
@@ -9,6 +11,7 @@ from pydantic import SecretStr
 from archivist.indexing import (
     chunk_id,
     get_embeddings,
+    get_existing_vector_store,
     get_vector_store,
     index_chunks,
     remove_obsolete_chunks,
@@ -212,3 +215,43 @@ def test_cleanup_unknown_empty_source_is_noop(cleanup_store, monkeypatch):
 
     delete.assert_not_called()
     assert cleanup_store.get(include=["documents", "metadatas"]) == before
+
+
+def test_existing_store_opens_without_embeddings(tmp_path):
+    store = get_vector_store(DeterministicFakeEmbedding(size=16), tmp_path)
+    index_chunks(store, [make_chunk("Keep", 0), make_chunk("Remove", 50)])
+
+    reopened = get_existing_vector_store(tmp_path)
+
+    assert reopened.embeddings is None
+    assert set(reopened.get(include=[])["ids"]) == {
+        "/notes/a.md:0",
+        "/notes/a.md:50",
+    }
+    reopened.delete(ids=["/notes/a.md:50"])
+    assert store.get(include=[])["ids"] == ["/notes/a.md:0"]
+
+
+def test_existing_store_missing_directory_is_not_created(tmp_path):
+    path = tmp_path / "missing"
+
+    with pytest.raises(ValueError, match="Vector index is missing"):
+        get_existing_vector_store(path)
+
+    assert not path.exists()
+
+
+def test_existing_store_does_not_create_missing_collection(tmp_path):
+    other = Chroma(
+        collection_name="other-collection",
+        embedding_function=DeterministicFakeEmbedding(size=16),
+        persist_directory=str(tmp_path),
+    )
+    before = {collection.name for collection in other._client.list_collections()}
+
+    with pytest.raises(ChromaError):
+        get_existing_vector_store(tmp_path)
+
+    assert {
+        collection.name for collection in other._client.list_collections()
+    } == before

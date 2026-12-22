@@ -8,6 +8,7 @@ import pytest
 from archivist.index_profile import IndexProfile, fingerprint_index_profile
 from archivist.metadata import FileMetadata
 from archivist.registry import (
+    delete_file_records,
     ensure_index_profile,
     get_chunk_manifest,
     get_content_status,
@@ -373,3 +374,57 @@ def test_list_records_sorted_readback_preserves_all_fields(tmp_path, record):
         assert connection.total_changes == 0
 
     assert path.read_bytes() == before
+
+
+@pytest.mark.parametrize("state", ["both", "record_only", "manifest_only", "missing"])
+def test_delete_file_records_preserves_other_sources_and_profile(
+    connection, record, profile, state
+):
+    ensure_index_profile(connection, profile)
+    other = FileMetadata(
+        source="/notes/other.md",
+        content_hash=record.content_hash,
+        ingested_at=record.ingested_at,
+    )
+    other_manifest = {"other-chunk": "b" * 64}
+    save_indexed_file(connection, other, other_manifest)
+    if state in {"both", "record_only"}:
+        save_record(connection, record)
+    if state in {"both", "manifest_only"}:
+        save_chunk_manifest(connection, record.source, {"target-chunk": "a" * 64})
+
+    assert delete_file_records(connection, record.source) is (state != "missing")
+
+    assert get_record(connection, record.source) is None
+    assert get_chunk_manifest(connection, record.source) is None
+    assert get_record(connection, other.source) == other
+    assert get_chunk_manifest(connection, other.source) == other_manifest
+    assert get_index_profile(connection) == profile
+    before = tuple(connection.iterdump())
+    assert delete_file_records(connection, record.source) is False
+    assert tuple(connection.iterdump()) == before
+    assert not connection.in_transaction
+
+
+def test_delete_file_records_rolls_back_when_second_delete_fails(connection, record):
+    manifest = {"target-chunk": "a" * 64}
+    save_indexed_file(connection, record, manifest)
+    with connection:
+        connection.execute(
+            """
+            CREATE TRIGGER reject_document_delete
+            BEFORE DELETE ON documents
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated record delete failure');
+            END
+            """
+        )
+    before = tuple(connection.iterdump())
+
+    with pytest.raises(sqlite3.IntegrityError, match="simulated record delete failure"):
+        delete_file_records(connection, record.source)
+
+    assert tuple(connection.iterdump()) == before
+    assert get_record(connection, record.source) == record
+    assert get_chunk_manifest(connection, record.source) == manifest
+    assert not connection.in_transaction

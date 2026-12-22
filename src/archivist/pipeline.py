@@ -21,6 +21,7 @@ from archivist.metadata import (
 )
 from archivist.qa import Answer, answer_question
 from archivist.registry import (
+    delete_file_records,
     ensure_index_profile,
     get_chunk_manifest,
     get_content_status,
@@ -36,6 +37,12 @@ class IngestResult:
     documents: int
     chunks: int
     skipped_files: int = 0
+
+
+@dataclass
+class RemoveResult:
+    chunks: int
+    records_removed: bool
 
 
 def ensure_index_compatible(
@@ -156,3 +163,14 @@ def ask(
     """Retrieve relevant chunks and answer the question from them."""
     results = retrieve(vector_store, question, k=k, max_distance=max_distance)
     return answer_question(question, [doc for doc, _ in results], llm)
+
+
+def remove_document(
+    source: str, vector_store: Chroma, registry: sqlite3.Connection
+) -> RemoveResult:
+    """Delete source chunks first, then its registry records; preserve failures."""
+    removed = remove_obsolete_chunks(vector_store, source, set())
+    if vector_store.get(where={"source": source}, include=[])["ids"]:
+        raise ValueError("Source chunks remain; registry records were preserved")
+    records_removed = delete_file_records(registry, source)
+    return RemoveResult(chunks=removed, records_removed=records_removed)

@@ -55,6 +55,18 @@ the ingestion timestamp. No registry or an empty registry produces an empty-list
 message; an unreadable registry is reported as an error. Listing does not scan
 the original documents or verify that their files still exist.
 
+To remove one source from the index, run `uv run archivist remove "SOURCE"`,
+replacing `SOURCE` with a source path printed by `list`. Relative paths are
+resolved from the current directory; the original file need not still exist.
+Removal deletes that source's chunks and registry records and preserves the
+original file, other documents, and the index profile. It opens the existing
+collection without an embedding client, so no model server is needed.
+
+Missing or unreadable storage is an error, not an empty replacement index.
+If vector deletion fails, registry records remain available for retry. If SQLite
+deletion fails after vectors are gone, rerun the same remove command after
+resolving the storage error. SQLite and Chroma do not share an atomic transaction.
+
 ## Evaluation
 
 The baseline contains 12 questions over six fictional Cedar Notes documents in

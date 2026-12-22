@@ -394,8 +394,17 @@ recorded baseline above. Its reviews remain separate from the newer run.
   - [x] Extract source-sorted `list_records` returning typed file metadata
   - [x] Test empty and sorted read-only registry listing
   - [x] Wire `archivist list` without initializing missing storage or model clients
-  - [ ] Test CLI listing and update usage documentation
-  - [ ] Extract/test registry listing and wire/test the read-only CLI command
+  - [x] Test CLI listing and update usage documentation
+  - [x] Extract/test registry listing and wire/test the read-only CLI command
+  - [x] Commit offline document listing (310 offline tests)
+  - [x] Prototype atomic source-scoped registry record/manifest removal
+  - [x] Extract `delete_file_records` with atomic deletion and repeat-safe return value
+  - [x] Test full/partial/missing record deletion and second-DELETE rollback
+  - [x] Add vector-first `remove_document` with post-delete emptiness verification
+  - [x] Extract/test registry removal and vector-first pipeline removal with retry behavior
+  - [x] Open existing Chroma without an embedding client and wire offline CLI remove
+  - [x] Test maintenance factory without embeddings and missing-store/collection refusal
+  - [ ] Wire/test offline CLI removal and document usage
 - [x] Include page/section in answer context and displayed citations
   - [x] Preserve EPUB section identity in context, Citation records, and CLI display
   - [x] Include PDF page numbers in numbered answer context
@@ -477,6 +486,65 @@ recorded baseline above. Its reviews remain separate from the newer run.
 ---
 
 ## Changelog
+
+- **2026-12-22** — The owner verified successful offline CLI removal cases.
+  Added README removal usage, original-file preservation, and retry semantics.
+  Final candidate CLI cases cover missing/corrupt/schemaless registries,
+  missing vector storage, and pipeline error reporting with records preserved
+  (27 CLI cases pass). Owner entry and full checks precede the fifth commit.
+
+- **2026-12-22** — The owner verified maintenance-factory tests. Next add
+  two real temporary-index CLI removal cases with present/missing originals,
+  relative source paths, repeated deletion, retained other-source/profile
+  records, and blocked embedding/chat/normal vector-store factories.
+  Candidate CLI tests pass (22 cases); refusal tests and usage docs follow.
+
+- **2026-12-22** — Confirmed offline maintenance factory and CLI removal
+  are present; the owner reports 322 tests passing. Missing real storage is
+  expected and does not block isolated tests. Next add three factory cases
+  for opening without embeddings, refusing missing directories, and refusing
+  missing collections without creation (18 candidate indexing cases pass).
+
+- **2026-12-22** — The owner verified seven pipeline removal cases. Next
+  add an existing-collection maintenance factory with no embedding client and
+  wire CLI remove through an existing read/write registry, checking table
+  presence before vector deletion. Candidate smoke removes a source whose
+  original file is gone, verifies no model factories, and passes 322 tests.
+  Dedicated maintenance-factory/CLI tests and documentation follow.
+
+- **2026-12-22** — The owner verified vector-first removal smoke. Next add
+  seven pipeline cases for full/registry-only/vector-only/missing states,
+  thrown or silent vector-delete failure with retry, and SQLite failure after
+  vectors are gone. Candidate pipeline tests pass (50 cases), including other
+  source and original-file preservation. Offline CLI wiring remains next.
+
+- **2026-12-22** — The owner verified registry deletion tests. Next add
+  `RemoveResult` and vector-first `remove_document`; verify the source has
+  no remaining chunks before removing SQLite rows. Candidate combined smoke
+  preserves another source and supports repeat removal; existing 43 pipeline
+  cases pass. Failure/retry tests and offline CLI wiring follow.
+
+- **2026-12-22** — The owner verified registry deletion extraction. Next
+  add five cases covering full/partial/missing source records, repeat deletion,
+  other-source/profile preservation, and rollback when the second DELETE
+  fails. Candidate registry tests pass (38 cases); pipeline removal follows.
+
+- **2026-12-22** — The owner verified atomic SQLite deletion prototype.
+  Next extract `delete_file_records`, removing a source's file record and
+  manifest in one transaction and returning whether either row existed.
+  Candidate smoke verifies repeat deletion returns false and existing 33
+  registry cases pass; dedicated deletion/rollback tests follow.
+
+- **2026-12-22** — Begin the fifth remaining commit theme, remove. Reuse
+  obsolete-ID cleanup with an empty expected set for source-scoped vector
+  deletion. The first new standalone experiment deletes a file record and its
+  manifest in one SQLite transaction, preserving another source. Extraction,
+  vector-first orchestration, offline CLI, and failure/retry tests follow.
+
+- **2026-12-22** — Verified listing commit `9327269`, a clean worktree,
+  and all 310 offline tests. The fourth agreed commit theme is complete.
+  Remaining themes are source-scoped remove and final M3 mixed-format/M2
+  evaluation/documentation acceptance. No branches or commits were created.
 
 - **2026-12-22** — The owner verified CLI listing integration. Added README
   usage and prepared five offline CLI cases for missing/empty/populated,

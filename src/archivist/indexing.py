@@ -65,3 +65,15 @@ def remove_obsolete_chunks(
     if obsolete:
         vector_store.delete(ids=sorted(obsolete))
     return len(obsolete)
+
+
+def get_existing_vector_store(persist_dir: Path) -> Chroma:
+    """Open an existing collection for index maintenance without an embedding client."""
+    if not (persist_dir / "chroma.sqlite3").is_file():
+        raise ValueError("Vector index is missing; registry records were preserved")
+    return Chroma(
+        collection_name=COLLECTION_NAME,
+        embedding_function=None,
+        persist_directory=str(persist_dir),
+        create_collection_if_not_exists=False,
+    )
