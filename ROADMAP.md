@@ -380,8 +380,14 @@ recorded baseline above. Its reviews remain separate from the newer run.
   - [x] Persist per-source expected manifests after successful vector indexing
   - [x] Test ingestion manifest provenance, empty files, and failure preservation
   - [x] Enable conservative unchanged-file skipping and report skipped-file counts
-  - [ ] Test no parse/split/embed/write on skipped files and conservative refusal cases
-  - [ ] Guard skipping with index configuration compatibility and registry/vector consistency checks
+  - [x] Test no parse/split/embed/write on skipped files and conservative refusal cases
+  - [x] Guard skipping with index configuration compatibility and registry/vector consistency checks
+  - [x] Commit unchanged-file skipping (292 offline tests)
+  - [x] Verify standalone replacement removes obsolete source IDs after upsert
+  - [x] Extract source-scoped obsolete-ID cleanup with missing-expected-ID refusal
+  - [x] Test cleanup isolation, empty replacements, missing IDs, and delete failures
+  - [x] Clean up obsolete IDs after upsert and before saving each source's new manifest
+  - [ ] Integrate changed-file cleanup and test shrink/empty/failure/retry behavior
 - [ ] CLI: `archivist list`, `archivist remove <source>`
 - [x] Include page/section in answer context and displayed citations
   - [x] Preserve EPUB section identity in context, Citation records, and CLI display
@@ -464,6 +470,42 @@ recorded baseline above. Its reviews remain separate from the newer run.
 ---
 
 ## Changelog
+
+- **2026-12-22** — Confirmed cleanup integration and the once-per-batch
+  indexing correction. Next add four shrink/empty versus immediate-success/
+  cleanup-failure-and-retry cases. They verify unchanged SQLite on failure,
+  exact final IDs/text, other-source preservation, and a no-op repeat after
+  successful replacement. Candidate pipeline tests pass (43 cases).
+
+- **2026-12-22** — Review found `index_chunks` accidentally indented inside
+  the manifest-building loop, repeating whole-batch embedding despite stable
+  final IDs. A candidate regression test reproduces two calls for two chunks;
+  dedenting the call makes all 39 pipeline cases pass. Owner correction is
+  pending before shrink/empty and cleanup-failure/retry acceptance tests.
+
+- **2026-12-22** — The owner verified six obsolete-ID cleanup tests. Next
+  integrate cleanup into ingestion after upsert and before each source's
+  SQLite save, propagating delete failures without recording new success.
+  Candidate integration passes all 298 offline tests. Shrink/empty and
+  cleanup-failure/retry integration coverage remain pending.
+
+- **2026-12-22** — The owner verified obsolete-ID cleanup extraction.
+  Next add six cases covering retained/removed/all-empty ID sets, source
+  isolation, missing-expected-ID refusal, delete-error propagation, and an
+  unknown empty source. Candidate indexing tests pass (15 cases); owner test
+  entry and ingestion integration remain pending.
+
+- **2026-12-22** — Verified the replacement prototype removes one obsolete
+  tail while preserving another source. Next extract `remove_obsolete_chunks`
+  into indexing.py. Read actual source IDs after upsert, require all expected
+  IDs to exist before deletion, and remove only unexpected IDs for that source.
+  Dedicated tests and ingestion integration remain pending.
+
+- **2026-12-22** — Verified skip commit `483f5e4` and all 292 offline tests.
+  Begin the third remaining commit theme: changed-file replacement. The first
+  temporary-store experiment shows upsert alone retains an obsolete tail;
+  delete old source IDs absent from the replacement after successful upsert,
+  preserving another source. Production cleanup and failure/retry tests follow.
 
 - **2026-12-22** — The owner verified five skip-refusal cases. Final skip
   acceptance tests cover mixed-directory processing, size/overlap mismatch

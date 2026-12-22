@@ -12,7 +12,7 @@ from langchain_core.vectorstores import VectorStore
 
 from archivist.chunk_manifest import build_chunk_manifest
 from archivist.index_profile import IndexProfile
-from archivist.indexing import chunk_id, index_chunks
+from archivist.indexing import chunk_id, index_chunks, remove_obsolete_chunks
 from archivist.loaders import find_files, load_file
 from archivist.metadata import (
     FileMetadata,
@@ -137,7 +137,9 @@ def ingest(
     index_chunks(vector_store, chunks)
 
     for record in records:
-        save_indexed_file(registry, record, manifests[record.source])
+        manifest = manifests[record.source]
+        remove_obsolete_chunks(vector_store, record.source, set(manifest))
+        save_indexed_file(registry, record, manifest)
 
     return IngestResult(
         documents=len(documents), chunks=len(chunks), skipped_files=skipped_files

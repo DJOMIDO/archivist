@@ -1,10 +1,18 @@
 from pathlib import Path
+from unittest.mock import Mock
 
+import pytest
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from pydantic import SecretStr
 
-from archivist.indexing import chunk_id, get_embeddings, get_vector_store, index_chunks
+from archivist.indexing import (
+    chunk_id,
+    get_embeddings,
+    get_vector_store,
+    index_chunks,
+    remove_obsolete_chunks,
+)
 from archivist.splitting import split_documents
 
 
@@ -122,3 +130,85 @@ def test_indexing_preserves_sections_with_same_start_index(tmp_path: Path):
         "a.xhtml",
         "b.xhtml",
     }
+
+
+@pytest.fixture
+def cleanup_store(tmp_path):
+    store = get_vector_store(DeterministicFakeEmbedding(size=16), tmp_path)
+    index_chunks(store, [make_chunk("Keep", 0), make_chunk("Old tail", 50)])
+    store.add_documents(
+        [Document(page_content="Other file", metadata={"source": "/notes/other.md"})],
+        ids=["other-chunk"],
+    )
+    return store
+
+
+@pytest.mark.parametrize(
+    ("expected_ids", "removed"),
+    [
+        ({"/notes/a.md:0", "/notes/a.md:50"}, 0),
+        ({"/notes/a.md:0"}, 1),
+        (set(), 2),
+    ],
+)
+def test_cleanup_preserves_expected_ids_and_other_source(
+    cleanup_store, monkeypatch, expected_ids, removed
+):
+    store = cleanup_store
+    other_before = store.get(
+        where={"source": "/notes/other.md"}, include=["documents", "metadatas"]
+    )
+    delete = Mock(wraps=store.delete)
+    monkeypatch.setattr(store, "delete", delete)
+
+    assert remove_obsolete_chunks(store, "/notes/a.md", expected_ids) == removed
+
+    remaining = set(store.get(where={"source": "/notes/a.md"}, include=[])["ids"])
+    assert remaining == expected_ids
+    assert (
+        store.get(
+            where={"source": "/notes/other.md"}, include=["documents", "metadatas"]
+        )
+        == other_before
+    )
+    if removed == 0:
+        delete.assert_not_called()
+    else:
+        delete.assert_called_once()
+
+
+def test_cleanup_refuses_missing_expected_ids(cleanup_store, monkeypatch):
+    before = cleanup_store.get(include=["documents", "metadatas"])
+    delete = Mock(side_effect=AssertionError("delete should not run"))
+    monkeypatch.setattr(cleanup_store, "delete", delete)
+
+    with pytest.raises(ValueError, match="Expected chunks are missing"):
+        remove_obsolete_chunks(
+            cleanup_store, "/notes/a.md", {"/notes/a.md:0", "missing-chunk"}
+        )
+
+    delete.assert_not_called()
+    assert cleanup_store.get(include=["documents", "metadatas"]) == before
+
+
+def test_cleanup_propagates_delete_failure(cleanup_store, monkeypatch):
+    before = cleanup_store.get(include=["documents", "metadatas"])
+    delete = Mock(side_effect=RuntimeError("simulated delete failure"))
+    monkeypatch.setattr(cleanup_store, "delete", delete)
+
+    with pytest.raises(RuntimeError, match="simulated delete failure"):
+        remove_obsolete_chunks(cleanup_store, "/notes/a.md", {"/notes/a.md:0"})
+
+    delete.assert_called_once_with(ids=["/notes/a.md:50"])
+    assert cleanup_store.get(include=["documents", "metadatas"]) == before
+
+
+def test_cleanup_unknown_empty_source_is_noop(cleanup_store, monkeypatch):
+    before = cleanup_store.get(include=["documents", "metadatas"])
+    delete = Mock(side_effect=AssertionError("delete should not run"))
+    monkeypatch.setattr(cleanup_store, "delete", delete)
+
+    assert remove_obsolete_chunks(cleanup_store, "/notes/unknown.md", set()) == 0
+
+    delete.assert_not_called()
+    assert cleanup_store.get(include=["documents", "metadatas"]) == before

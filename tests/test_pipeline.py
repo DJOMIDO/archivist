@@ -636,3 +636,104 @@ def test_ingest_rejects_chunking_mismatch_before_loading(
     loader.assert_not_called()
     assert tuple(registry.iterdump()) == before
     assert store.get(include=[])["ids"] == []
+
+
+def test_ingest_indexes_all_chunks_once(notes, store, registry, monkeypatch):
+    indexer = Mock(wraps=pipeline.index_chunks)
+    monkeypatch.setattr(pipeline, "index_chunks", indexer)
+
+    result = pipeline.ingest(
+        notes,
+        store,
+        1000,
+        100,
+        ingested_at=datetime(2026, 12, 22, 12, tzinfo=UTC),
+        registry=registry,
+    )
+
+    indexer.assert_called_once()
+    assert indexer.call_args.args[0] is store
+    assert len(indexer.call_args.args[1]) == result.chunks == 2
+
+
+@pytest.mark.parametrize("replacement", ["New short text.", ""])
+@pytest.mark.parametrize("fail_delete", [False, True])
+def test_changed_file_replacement_and_cleanup_retry(
+    tmp_path, store, registry, profile, monkeypatch, replacement, fail_delete
+):
+    compatible = IndexProfile.model_validate(
+        {**profile.model_dump(), "separators": SEPARATORS}
+    )
+    pipeline.ensure_index_compatible(store, registry, compatible)
+    path = tmp_path / "long.md"
+    path.write_text(
+        " ".join(f"old-{number}" for number in range(500)), encoding="utf-8"
+    )
+    pipeline.ingest(
+        path,
+        store,
+        1000,
+        200,
+        ingested_at=datetime(2026, 12, 22, 11, tzinfo=UTC),
+        registry=registry,
+    )
+    source = str(path.resolve())
+    assert len(store.get(where={"source": source}, include=[])["ids"]) > 1
+    other = "/notes/other.md"
+    store.add_documents(
+        [Document(page_content="Other document", metadata={"source": other})],
+        ids=["other-chunk"],
+    )
+    other_before = store.get(
+        where={"source": other}, include=["documents", "metadatas"]
+    )
+    before = tuple(registry.iterdump())
+    path.write_text(replacement, encoding="utf-8")
+    ingested_at = datetime(2026, 12, 22, 12, tzinfo=UTC)
+
+    if fail_delete:
+        delete = Mock(side_effect=RuntimeError("simulated cleanup failure"))
+        with monkeypatch.context() as patch:
+            patch.setattr(store, "delete", delete)
+            with pytest.raises(RuntimeError, match="simulated cleanup failure"):
+                pipeline.ingest(
+                    path,
+                    store,
+                    1000,
+                    200,
+                    ingested_at=ingested_at,
+                    registry=registry,
+                )
+            delete.assert_called_once()
+        assert tuple(registry.iterdump()) == before
+
+    result = pipeline.ingest(
+        path, store, 1000, 200, ingested_at=ingested_at, registry=registry
+    )
+
+    expected = (
+        build_chunk_manifest([f"{source}:0"], [replacement]) if replacement else {}
+    )
+    actual = store.get(where={"source": source}, include=["documents"])
+    assert result == pipeline.IngestResult(documents=1, chunks=len(expected))
+    assert set(actual["ids"]) == set(expected)
+    assert actual["documents"] == ([replacement] if replacement else [])
+    assert get_chunk_manifest(registry, source) == expected
+    assert get_record(registry, source) == build_file_metadata(path, ingested_at)
+    assert pipeline.source_manifest_matches(store, registry, source) is True
+    assert (
+        store.get(where={"source": other}, include=["documents", "metadatas"])
+        == other_before
+    )
+
+    after = tuple(registry.iterdump())
+    repeated = pipeline.ingest(
+        path,
+        store,
+        1000,
+        200,
+        ingested_at=datetime(2026, 12, 22, 13, tzinfo=UTC),
+        registry=registry,
+    )
+    assert repeated == pipeline.IngestResult(documents=0, chunks=0, skipped_files=1)
+    assert tuple(registry.iterdump()) == after

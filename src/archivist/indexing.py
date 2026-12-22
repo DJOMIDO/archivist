@@ -52,3 +52,16 @@ def index_chunks(vector_store: Chroma, chunks: list[Document]) -> int:
         return 0
     vector_store.add_documents(chunks, ids=[chunk_id(c) for c in chunks])
     return len(chunks)
+
+
+def remove_obsolete_chunks(
+    vector_store: Chroma, source: str, expected_ids: set[str]
+) -> int:
+    """Remove unexpected IDs for one source after replacement chunks are written."""
+    actual_ids = set(vector_store.get(where={"source": source}, include=[])["ids"])
+    if not expected_ids.issubset(actual_ids):
+        raise ValueError("Expected chunks are missing; refusing cleanup")
+    obsolete = actual_ids - expected_ids
+    if obsolete:
+        vector_store.delete(ids=sorted(obsolete))
+    return len(obsolete)
