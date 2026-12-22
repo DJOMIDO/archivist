@@ -282,3 +282,20 @@ def test_ask_changed_embedding_settings_stop_before_backend_setup(
     assert path.read_bytes() == before
     for backend in blocked_query_backends:
         backend.assert_not_called()
+
+
+@pytest.mark.parametrize("text", ["Redis is in memory.", ""])
+def test_ingest_reports_skipped_file(tmp_path, fake_backends, monkeypatch, text):
+    path = tmp_path / "note.md"
+    path.write_text(text, encoding="utf-8")
+    first = runner.invoke(app, ["ingest", str(path)])
+    assert first.exit_code == 0, first.exception
+    loader = Mock(side_effect=AssertionError("loader should not run"))
+    monkeypatch.setattr("archivist.pipeline.load_file", loader)
+
+    second = runner.invoke(app, ["ingest", str(path)])
+
+    assert second.exit_code == 0, second.exception
+    assert "Ingested 0 documents (0 chunks)." in second.output
+    assert "Skipped 1 unchanged files." in second.output
+    loader.assert_not_called()

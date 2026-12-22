@@ -105,6 +105,8 @@ def ingest(
             )
 
     typer.echo(f"Ingested {result.documents} documents ({result.chunks} chunks).")
+    if result.skipped_files:
+        typer.echo(f"Skipped {result.skipped_files} unchanged files.")
 
 
 @app.command()

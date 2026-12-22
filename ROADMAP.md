@@ -373,7 +373,14 @@ recorded baseline above. Its reviews remain separate from the newer run.
   - [x] Extract source-keyed manifest initialization/read/upsert with strict JSON types
   - [x] Test manifest persistence, replacement, missing/empty distinction, and invalid data
   - [x] Extract read-only source manifest comparison against Chroma IDs/text
-  - [ ] Test source comparison across missing/empty/matching/damaged indexes
+  - [x] Test source comparison across missing/empty/matching/damaged indexes
+  - [x] Commit manifest persistence/comparison foundation (269 offline tests)
+  - [x] Save file metadata and its manifest in one SQLite transaction
+  - [x] Test atomic success and rollback before enabling unchanged-file skipping
+  - [x] Persist per-source expected manifests after successful vector indexing
+  - [x] Test ingestion manifest provenance, empty files, and failure preservation
+  - [x] Enable conservative unchanged-file skipping and report skipped-file counts
+  - [ ] Test no parse/split/embed/write on skipped files and conservative refusal cases
   - [ ] Guard skipping with index configuration compatibility and registry/vector consistency checks
 - [ ] CLI: `archivist list`, `archivist remove <source>`
 - [x] Include page/section in answer context and displayed citations
@@ -457,6 +464,68 @@ recorded baseline above. Its reviews remain separate from the newer run.
 ---
 
 ## Changelog
+
+- **2026-12-22** — The owner verified five skip-refusal cases. Final skip
+  acceptance tests cover mixed-directory processing, size/overlap mismatch
+  before loading, and CLI skip reporting for normal and empty files. Candidate
+  pipeline/CLI suites pass (53 cases); owner entry and full checks precede the
+  second agreed commit. Changed-file obsolete-chunk cleanup remains next.
+
+- **2026-12-22** — The owner verified repeat-ingestion no-processing and
+  storage-preservation coverage. Next add five refusal cases: missing profile
+  or manifest, changed source bytes, missing chunk, and changed stored text.
+  Candidate pipeline tests pass (35 cases), including reprocessing and saved
+  metadata/manifest checks. Remaining mixed-directory/config/CLI checks follow.
+
+- **2026-12-22** — The owner verified unchanged-file skip integration.
+  Next test that a repeat directory ingestion skips both files without
+  loader/splitter/indexer calls or registry/vector-content changes. Candidate
+  pipeline tests pass (30 cases); remaining skip refusal cases follow.
+
+- **2026-12-22** — The owner reports 281 tests passing with ingestion-manifest
+  coverage. Next enable skips only with a saved compatible chunking profile,
+  unchanged file hash, and matching source text manifest. Missing profiles
+  conservatively disable skips. Add skipped-file counts and an early return
+  when no files need indexing; retain full profile checks at CLI/eval entry.
+  Candidate code passes 281 tests and a no-loader/splitter/indexer smoke check;
+  owner implementation and dedicated skip tests remain pending.
+
+- **2026-12-22** — Prepared six ingestion-manifest regression cases:
+  expected per-source digests come from planned text even if a test writer
+  changes stored text; empty/whitespace files save explicit empty manifests;
+  partial vector-write failures preserve missing/existing SQLite records and
+  manifests. Candidate pipeline tests pass (29 cases); owner entry is pending.
+
+- **2026-12-22** — Confirmed ingestion now builds expected text manifests
+  from planned chunks before indexing and saves each source's manifest with
+  its file record after successful vector writes. The owner reports all 275
+  tests passing after correcting an import typo and docstring indentation.
+  Dedicated ingestion manifest tests and unchanged-file skipping remain next.
+
+- **2026-12-22** — Restored the missing Python 3.13.5 runtime and recreated
+  the virtual environment with `uv sync --locked --python 3.13.5`, preserving
+  the dependency lockfile. Verified 275 offline tests, Ruff lint/format, and
+  all 12 evaluation cases. Ingestion still uses the old record-only save;
+  resume the pending per-source manifest integration as the next lesson.
+
+- **2026-11-10** — Verified six atomic-save cases. Next wire ingestion to
+  compute expected chunk manifests before vector writes, group them by source,
+  and save each manifest with its file record after indexing succeeds. Empty
+  files retain explicit empty manifests. Candidate integration passes all
+  275 offline tests; dedicated integration coverage and skipping follow.
+
+- **2026-11-09** — Confirmed `save_indexed_file` is present. Next add six
+  cases for committed updates/empty manifests through a new connection,
+  rollback when the second SQL statement fails for new/existing sources,
+  and preservation on invalid input. Candidate registry tests pass (31 cases);
+  production ingestion still uses the previous save path until integration.
+
+- **2026-11-09** — Verified commit `6ba520a` from a clean worktree: 269
+  offline tests, Ruff lint, and formatting for 85 files pass. Start the second
+  remaining commit theme, unchanged-file skipping, by adding an atomic SQLite
+  file-record/manifest save. Existing save helpers commit independently and
+  must not be nested to claim a shared transaction. Chroma remains outside
+  the SQLite transaction; ingestion integration follows after rollback tests.
 
 - **2026-11-08** — The owner verified source-manifest comparison in the
   smoke script. Next add nine real-Chroma/fake-embedding cases for absent

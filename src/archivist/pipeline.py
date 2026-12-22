@@ -12,7 +12,7 @@ from langchain_core.vectorstores import VectorStore
 
 from archivist.chunk_manifest import build_chunk_manifest
 from archivist.index_profile import IndexProfile
-from archivist.indexing import index_chunks
+from archivist.indexing import chunk_id, index_chunks
 from archivist.loaders import find_files, load_file
 from archivist.metadata import (
     FileMetadata,
@@ -23,17 +23,19 @@ from archivist.qa import Answer, answer_question
 from archivist.registry import (
     ensure_index_profile,
     get_chunk_manifest,
+    get_content_status,
     get_index_profile,
-    save_record,
+    save_indexed_file,
 )
 from archivist.retrieval import retrieve
-from archivist.splitting import split_documents
+from archivist.splitting import SEPARATORS, split_documents
 
 
 @dataclass
 class IngestResult:
     documents: int
     chunks: int
+    skipped_files: int = 0
 
 
 def ensure_index_compatible(
@@ -88,30 +90,58 @@ def source_manifest_matches(
 
 def ingest(
     path: Path,
-    vector_store: VectorStore,
+    vector_store: Chroma,
     chunk_size: int,
     chunk_overlap: int,
     *,
     ingested_at: datetime,
     registry: sqlite3.Connection,
 ) -> IngestResult:
-    """Index Documents, then save their file-level registry records."""
+    """Skip verified unchanged files; index others and save their expected manifests."""
+    profile = get_index_profile(registry)
+    if profile is not None and (
+        profile.chunk_size != chunk_size
+        or profile.chunk_overlap != chunk_overlap
+        or profile.separators != SEPARATORS
+    ):
+        raise ValueError("Chunking settings do not match the index profile")
+
     documents: list[Document] = []
     records: list[FileMetadata] = []
+    skipped_files = 0
 
     for file_path in find_files(path):
         metadata = build_file_metadata(file_path, ingested_at=ingested_at)
+        if (
+            profile is not None
+            and get_content_status(registry, metadata.source, metadata.content_hash)
+            == "unchanged"
+            and source_manifest_matches(vector_store, registry, metadata.source)
+        ):
+            skipped_files += 1
+            continue
         loaded = load_file(file_path)
         documents.extend(attach_file_metadata(loaded, metadata))
         records.append(metadata)
 
+    if not records:
+        return IngestResult(documents=0, chunks=0, skipped_files=skipped_files)
+
     chunks = split_documents(documents, chunk_size, chunk_overlap)
+    ids = [chunk_id(chunk) for chunk in chunks]
+    expected = build_chunk_manifest(ids, [chunk.page_content for chunk in chunks])
+    manifests: dict[str, dict[str, str]] = {record.source: {} for record in records}
+    for identifier, chunk in zip(ids, chunks, strict=True):
+        manifests[chunk.metadata["source"]][identifier] = expected[identifier]
+
     index_chunks(vector_store, chunks)
 
     for record in records:
-        save_record(registry, record)
+        save_indexed_file(registry, record, manifests[record.source])
 
-    return IngestResult(documents=len(documents), chunks=len(chunks))
+    return IngestResult(
+        documents=len(documents), chunks=len(chunks), skipped_files=skipped_files
+    )
 
 
 def ask(

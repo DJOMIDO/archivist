@@ -3,6 +3,7 @@ from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from langchain_chroma import Chroma
@@ -13,15 +14,18 @@ from langchain_core.language_models import FakeListChatModel
 from archivist import pipeline
 from archivist.chunk_manifest import build_chunk_manifest
 from archivist.index_profile import IndexProfile
+from archivist.indexing import index_chunks
 from archivist.metadata import build_file_metadata, hash_file
 from archivist.registry import (
     ensure_index_profile,
+    get_chunk_manifest,
     get_index_profile,
     get_record,
     initialize_registry,
     save_chunk_manifest,
     save_record,
 )
+from archivist.splitting import SEPARATORS
 
 
 @pytest.fixture
@@ -370,3 +374,265 @@ def test_source_manifest_comparison_is_read_only(
 
     assert tuple(registry.iterdump()) == registry_before
     assert store.get(include=["documents", "metadatas"]) == vectors_before
+
+
+@pytest.mark.parametrize("corrupt_write", [False, True])
+def test_ingest_saves_manifests_from_planned_text(
+    notes, store, registry, tmp_path, monkeypatch, corrupt_write
+):
+    if corrupt_write:
+
+        def write_changed_text(vector_store, chunks):
+            for chunk in chunks:
+                chunk.page_content = "Unexpected stored text"
+            return index_chunks(vector_store, chunks)
+
+        monkeypatch.setattr(pipeline, "index_chunks", write_changed_text)
+
+    pipeline.ingest(
+        notes,
+        store,
+        chunk_size=1000,
+        chunk_overlap=100,
+        ingested_at=datetime(2026, 12, 22, 12, tzinfo=UTC),
+        registry=registry,
+    )
+
+    uri = (tmp_path / "registry.sqlite3").resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as reopened:
+        for path in notes.iterdir():
+            source = str(path.resolve())
+            expected = build_chunk_manifest(
+                [f"{source}:0"], [path.read_text(encoding="utf-8")]
+            )
+            assert get_chunk_manifest(reopened, source) == expected
+            assert pipeline.source_manifest_matches(store, reopened, source) is (
+                not corrupt_write
+            )
+
+
+@pytest.mark.parametrize("text", ["", " \n\t "])
+def test_ingest_saves_explicit_empty_manifest(tmp_path, store, registry, text):
+    path = tmp_path / "empty.md"
+    path.write_text(text, encoding="utf-8")
+    ingested_at = datetime(2026, 12, 22, 12, tzinfo=UTC)
+
+    result = pipeline.ingest(
+        path,
+        store,
+        chunk_size=1000,
+        chunk_overlap=100,
+        ingested_at=ingested_at,
+        registry=registry,
+    )
+
+    source = str(path.resolve())
+    assert result == pipeline.IngestResult(documents=1, chunks=0)
+    assert get_record(registry, source) == build_file_metadata(path, ingested_at)
+    assert get_chunk_manifest(registry, source) == {}
+    assert store.get(include=[])["ids"] == []
+
+
+@pytest.mark.parametrize("has_previous", [False, True])
+def test_partial_vector_failure_preserves_file_record_and_manifest(
+    tmp_path, store, registry, monkeypatch, has_previous
+):
+    path = tmp_path / "note.md"
+    path.write_text("Original text.", encoding="utf-8")
+    if has_previous:
+        pipeline.ingest(
+            path,
+            store,
+            chunk_size=1000,
+            chunk_overlap=100,
+            ingested_at=datetime(2026, 12, 22, 11, tzinfo=UTC),
+            registry=registry,
+        )
+    path.write_text("Changed text.", encoding="utf-8")
+    before = tuple(registry.iterdump())
+
+    def fail_after_partial_write(vector_store, chunks):
+        vector_store.add_documents(chunks[:1], ids=["partial-chunk"])
+        raise RuntimeError("simulated partial vector failure")
+
+    monkeypatch.setattr(pipeline, "index_chunks", fail_after_partial_write)
+
+    with pytest.raises(RuntimeError, match="simulated partial vector failure"):
+        pipeline.ingest(
+            path,
+            store,
+            chunk_size=1000,
+            chunk_overlap=100,
+            ingested_at=datetime(2026, 12, 22, 12, tzinfo=UTC),
+            registry=registry,
+        )
+
+    assert "partial-chunk" in store.get(include=[])["ids"]
+    assert tuple(registry.iterdump()) == before
+
+
+def test_unchanged_ingest_skips_processing_and_preserves_storage(
+    notes, store, registry, profile, monkeypatch
+):
+    compatible = IndexProfile.model_validate(
+        {**profile.model_dump(), "separators": SEPARATORS}
+    )
+    pipeline.ensure_index_compatible(store, registry, compatible)
+    pipeline.ingest(
+        notes,
+        store,
+        1000,
+        200,
+        ingested_at=datetime(2026, 12, 22, 11, tzinfo=UTC),
+        registry=registry,
+    )
+    before = tuple(registry.iterdump())
+    vectors_before = store.get(include=["documents", "metadatas"])
+    blocked = []
+    for name in ("load_file", "split_documents", "index_chunks"):
+        function = Mock(side_effect=AssertionError(f"{name} should not run"))
+        monkeypatch.setattr(pipeline, name, function)
+        blocked.append(function)
+
+    result = pipeline.ingest(
+        notes,
+        store,
+        1000,
+        200,
+        ingested_at=datetime(2026, 12, 22, 12, tzinfo=UTC),
+        registry=registry,
+    )
+
+    assert result == pipeline.IngestResult(documents=0, chunks=0, skipped_files=2)
+    for function in blocked:
+        function.assert_not_called()
+    assert tuple(registry.iterdump()) == before
+    assert store.get(include=["documents", "metadatas"]) == vectors_before
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "missing_profile",
+        "missing_manifest",
+        "changed_file",
+        "missing_chunk",
+        "changed_text",
+    ],
+)
+def test_ingest_reprocesses_files_that_cannot_be_skipped(
+    notes, store, registry, profile, monkeypatch, scenario
+):
+    path = notes / "redis.md"
+    source = str(path.resolve())
+    compatible = IndexProfile.model_validate(
+        {**profile.model_dump(), "separators": SEPARATORS}
+    )
+    pipeline.ensure_index_compatible(store, registry, compatible)
+    pipeline.ingest(
+        path,
+        store,
+        1000,
+        200,
+        ingested_at=datetime(2026, 12, 22, 11, tzinfo=UTC),
+        registry=registry,
+    )
+
+    if scenario == "missing_profile":
+        with registry:
+            registry.execute("DELETE FROM index_profile")
+    elif scenario == "missing_manifest":
+        with registry:
+            registry.execute("DELETE FROM chunk_manifests WHERE source = ?", (source,))
+    elif scenario == "changed_file":
+        path.write_text("Changed Redis content.", encoding="utf-8")
+    elif scenario == "missing_chunk":
+        store.delete(ids=[f"{source}:0"])
+    else:
+        store.add_documents(
+            [Document(page_content="Wrong stored text", metadata={"source": source})],
+            ids=[f"{source}:0"],
+        )
+
+    loader = Mock(wraps=pipeline.load_file)
+    monkeypatch.setattr(pipeline, "load_file", loader)
+    ingested_at = datetime(2026, 12, 22, 12, tzinfo=UTC)
+
+    result = pipeline.ingest(
+        path, store, 1000, 200, ingested_at=ingested_at, registry=registry
+    )
+
+    loader.assert_called_once_with(path)
+    assert result == pipeline.IngestResult(documents=1, chunks=1, skipped_files=0)
+    assert get_record(registry, source) == build_file_metadata(path, ingested_at)
+    assert pipeline.source_manifest_matches(store, registry, source) is True
+
+
+def test_mixed_directory_only_reprocesses_changed_file(
+    notes, store, registry, profile, monkeypatch
+):
+    compatible = IndexProfile.model_validate(
+        {**profile.model_dump(), "separators": SEPARATORS}
+    )
+    pipeline.ensure_index_compatible(store, registry, compatible)
+    pipeline.ingest(
+        notes,
+        store,
+        1000,
+        200,
+        ingested_at=datetime(2026, 12, 22, 11, tzinfo=UTC),
+        registry=registry,
+    )
+    unchanged = str((notes / "git.md").resolve())
+    previous = get_record(registry, unchanged)
+    vectors_before = store.get(
+        where={"source": unchanged}, include=["documents", "metadatas"]
+    )
+    changed = notes / "redis.md"
+    changed.write_text("Changed Redis content.", encoding="utf-8")
+    loader = Mock(wraps=pipeline.load_file)
+    monkeypatch.setattr(pipeline, "load_file", loader)
+
+    result = pipeline.ingest(
+        notes,
+        store,
+        1000,
+        200,
+        ingested_at=datetime(2026, 12, 22, 12, tzinfo=UTC),
+        registry=registry,
+    )
+
+    assert result == pipeline.IngestResult(documents=1, chunks=1, skipped_files=1)
+    loader.assert_called_once_with(changed)
+    assert get_record(registry, unchanged) == previous
+    assert (
+        store.get(where={"source": unchanged}, include=["documents", "metadatas"])
+        == vectors_before
+    )
+
+
+@pytest.mark.parametrize("chunk_size,chunk_overlap", [(800, 200), (1000, 100)])
+def test_ingest_rejects_chunking_mismatch_before_loading(
+    notes, store, registry, profile, monkeypatch, chunk_size, chunk_overlap
+):
+    compatible = IndexProfile.model_validate(
+        {**profile.model_dump(), "separators": SEPARATORS}
+    )
+    pipeline.ensure_index_compatible(store, registry, compatible)
+    before = tuple(registry.iterdump())
+    loader = Mock(side_effect=AssertionError("loader should not run"))
+    monkeypatch.setattr(pipeline, "load_file", loader)
+
+    with pytest.raises(ValueError, match="Chunking settings do not match"):
+        pipeline.ingest(
+            notes,
+            store,
+            chunk_size,
+            chunk_overlap,
+            ingested_at=datetime(2026, 12, 22, 12, tzinfo=UTC),
+            registry=registry,
+        )
+
+    loader.assert_not_called()
+    assert tuple(registry.iterdump()) == before
+    assert store.get(include=[])["ids"] == []

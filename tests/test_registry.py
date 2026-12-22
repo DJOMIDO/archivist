@@ -15,6 +15,7 @@ from archivist.registry import (
     get_record,
     initialize_registry,
     save_chunk_manifest,
+    save_indexed_file,
     save_record,
 )
 
@@ -272,3 +273,72 @@ def test_chunk_manifest_read_rejects_corrupt_data(connection, serialized):
         get_chunk_manifest(connection, source)
 
     assert tuple(connection.iterdump()) == before
+
+
+@pytest.mark.parametrize("manifest", [{"new-chunk": "b" * 64}, {}])
+def test_save_indexed_file_commits_both_records(tmp_path, record, manifest):
+    path = tmp_path / "registry.sqlite3"
+    updated = FileMetadata(
+        source=record.source,
+        content_hash="b" * 64,
+        ingested_at="2026-11-09T12:00:00+00:00",
+    )
+    with closing(sqlite3.connect(path)) as connection:
+        initialize_registry(connection)
+        save_indexed_file(connection, record, {"old-chunk": "a" * 64})
+        save_indexed_file(connection, updated, manifest)
+
+    uri = path.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        assert get_record(connection, record.source) == updated
+        assert get_chunk_manifest(connection, record.source) == manifest
+
+
+@pytest.mark.parametrize("has_previous", [False, True])
+def test_save_indexed_file_rolls_back_on_manifest_failure(
+    connection, record, has_previous
+):
+    if has_previous:
+        save_indexed_file(connection, record, {"old-chunk": "a" * 64})
+    with connection:
+        connection.execute(
+            """
+            CREATE TRIGGER reject_manifest
+            BEFORE INSERT ON chunk_manifests
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated manifest failure');
+            END
+            """
+        )
+    before = tuple(connection.iterdump())
+    updated = FileMetadata(
+        source=record.source,
+        content_hash="b" * 64,
+        ingested_at="2026-11-09T12:00:00+00:00",
+    )
+
+    with pytest.raises(sqlite3.IntegrityError, match="simulated manifest failure"):
+        save_indexed_file(connection, updated, {"new-chunk": "b" * 64})
+
+    assert tuple(connection.iterdump()) == before
+    assert not connection.in_transaction
+
+
+@pytest.mark.parametrize("has_previous", [False, True])
+def test_save_indexed_file_invalid_manifest_preserves_registry(
+    connection, record, has_previous
+):
+    if has_previous:
+        save_indexed_file(connection, record, {"old-chunk": "a" * 64})
+    before = tuple(connection.iterdump())
+    updated = FileMetadata(
+        source=record.source,
+        content_hash="b" * 64,
+        ingested_at="2026-11-09T12:00:00+00:00",
+    )
+
+    with pytest.raises(ValueError):
+        save_indexed_file(connection, updated, {"new-chunk": 123})
+
+    assert tuple(connection.iterdump()) == before
+    assert not connection.in_transaction

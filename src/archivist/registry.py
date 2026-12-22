@@ -164,3 +164,33 @@ def save_chunk_manifest(
             """,
             (source, serialized),
         )
+
+
+def save_indexed_file(
+    connection: sqlite3.Connection,
+    metadata: FileMetadata,
+    manifest: dict[str, str],
+) -> None:
+    """Commit file metadata and its chunk manifest in one SQLite transaction."""
+    validated = _CHUNK_MANIFEST_ADAPTER.validate_python(manifest, strict=True)
+    serialized = json.dumps(validated, sort_keys=True, ensure_ascii=False)
+    with connection:
+        connection.execute(
+            """
+            INSERT INTO documents (source, content_hash, ingested_at)
+            VALUES (?, ?, ?)
+            ON CONFLICT(source) DO UPDATE SET
+                content_hash = excluded.content_hash,
+                ingested_at = excluded.ingested_at
+            """,
+            (metadata.source, metadata.content_hash, metadata.ingested_at),
+        )
+        connection.execute(
+            """
+            INSERT INTO chunk_manifests (source, manifest_json)
+            VALUES (?, ?)
+            ON CONFLICT(source) DO UPDATE SET
+                manifest_json = excluded.manifest_json
+            """,
+            (metadata.source, serialized),
+        )
