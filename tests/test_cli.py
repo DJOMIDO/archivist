@@ -14,11 +14,13 @@ from typer.testing import CliRunner
 from archivist.cli import app
 from archivist.config import get_settings
 from archivist.index_profile import IndexProfile
+from archivist.metadata import FileMetadata
 from archivist.registry import (
     ensure_index_profile,
     get_index_profile,
     get_record,
     initialize_registry,
+    save_record,
 )
 
 runner = CliRunner()
@@ -299,3 +301,61 @@ def test_ingest_reports_skipped_file(tmp_path, fake_backends, monkeypatch, text)
     assert "Ingested 0 documents (0 chunks)." in second.output
     assert "Skipped 1 unchanged files." in second.output
     loader.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "state", ["missing", "empty", "populated", "corrupt", "no_schema"]
+)
+def test_list_command_is_read_only_and_offline(tmp_path, monkeypatch, state):
+    storage = tmp_path / "storage"
+    path = storage / "registry.sqlite3"
+    monkeypatch.setenv("ARCHIVIST_STORAGE_DIR", str(storage))
+    if state != "missing":
+        storage.mkdir()
+        if state == "corrupt":
+            path.write_text("not a SQLite database", encoding="utf-8")
+        else:
+            with closing(sqlite3.connect(path)) as registry:
+                if state != "no_schema":
+                    initialize_registry(registry)
+                if state == "populated":
+                    for source in ("/notes/b.md", "/notes/a.md"):
+                        save_record(
+                            registry,
+                            FileMetadata(
+                                source=source,
+                                content_hash="a" * 64,
+                                ingested_at="2026-12-22T12:00:00+00:00",
+                            ),
+                        )
+    before = path.read_bytes() if path.exists() else None
+    factories = []
+    for name in ("archivist.cli.open_vector_store", "archivist.cli.get_chat_model"):
+        factory = Mock(side_effect=AssertionError(f"{name} should not run"))
+        monkeypatch.setattr(name, factory)
+        factories.append(factory)
+
+    result = runner.invoke(app, ["list"])
+
+    if state in {"corrupt", "no_schema"}:
+        assert result.exit_code == 1
+        assert "Error: cannot read the index registry." in result.output
+        assert "No indexed documents." not in result.output
+    elif state == "populated":
+        assert result.exit_code == 0, result.exception
+        assert result.output.splitlines() == [
+            "/notes/a.md | aaaaaaaaaaaa | 2026-12-22T12:00:00+00:00",
+            "/notes/b.md | aaaaaaaaaaaa | 2026-12-22T12:00:00+00:00",
+            "Documents: 2",
+        ]
+    else:
+        assert result.exit_code == 0, result.exception
+        assert "No indexed documents." in result.output
+    assert "Traceback" not in result.output
+    for factory in factories:
+        factory.assert_not_called()
+    if before is None:
+        assert not storage.exists()
+    else:
+        assert path.read_bytes() == before
+    assert not (storage / "chroma").exists()

@@ -43,10 +43,17 @@ uv run archivist ingest data/                       # load, split, embed and sto
 uv run archivist ask "How do I make tomato eggs?"   # answer with cited sources
 uv run archivist ask "..." --top-k 2                # override how many chunks are retrieved
 uv run archivist config                             # show the effective settings
+uv run archivist list                               # list indexed file records
 ```
 
 Re-ingesting unchanged files does not create duplicates. Settings can be overridden in `.env`
 (see `.env.example`).
+
+`list` reads the persisted document registry without contacting the model server
+or opening Chroma. It displays each source path, a shortened content hash, and
+the ingestion timestamp. No registry or an empty registry produces an empty-list
+message; an unreadable registry is reported as an error. Listing does not scan
+the original documents or verify that their files still exist.
 
 ## Evaluation
 

@@ -387,8 +387,15 @@ recorded baseline above. Its reviews remain separate from the newer run.
   - [x] Extract source-scoped obsolete-ID cleanup with missing-expected-ID refusal
   - [x] Test cleanup isolation, empty replacements, missing IDs, and delete failures
   - [x] Clean up obsolete IDs after upsert and before saving each source's new manifest
-  - [ ] Integrate changed-file cleanup and test shrink/empty/failure/retry behavior
+  - [x] Integrate changed-file cleanup and test shrink/empty/failure/retry behavior
+  - [x] Commit changed-file replacement and cleanup (303 offline tests)
 - [ ] CLI: `archivist list`, `archivist remove <source>`
+  - [x] Prototype sorted registry listing without model/vector-store calls
+  - [x] Extract source-sorted `list_records` returning typed file metadata
+  - [x] Test empty and sorted read-only registry listing
+  - [x] Wire `archivist list` without initializing missing storage or model clients
+  - [ ] Test CLI listing and update usage documentation
+  - [ ] Extract/test registry listing and wire/test the read-only CLI command
 - [x] Include page/section in answer context and displayed citations
   - [x] Preserve EPUB section identity in context, Citation records, and CLI display
   - [x] Include PDF page numbers in numbered answer context
@@ -470,6 +477,33 @@ recorded baseline above. Its reviews remain separate from the newer run.
 ---
 
 ## Changelog
+
+- **2026-12-22** — The owner verified CLI listing integration. Added README
+  usage and prepared five offline CLI cases for missing/empty/populated,
+  corrupt, and schemaless registries. Candidate tests verify sorted output,
+  preserved registry bytes, no storage creation, and no model/vector factory
+  calls (20 CLI cases pass). Owner test entry precedes the fourth commit.
+
+- **2026-12-22** — The owner verified registry listing tests. Next wire
+  `archivist list` to a read-only SQLite connection; missing storage returns
+  an empty-list message without creation, and unreadable registries produce
+  a short error. Candidate smoke verifies no model/vector factory calls and
+  the existing 15 CLI cases pass. Dedicated CLI tests follow.
+
+- **2026-12-22** — Confirmed typed registry listing extraction. Next add
+  empty-read and sorted readback cases, verifying all fields, distinct sources
+  sharing a hash, and no writes through a reopened read-only connection.
+  Candidate registry tests pass (33 cases); CLI integration follows.
+
+- **2026-12-22** — The owner verified sorted SQLite listing. Next extract
+  `list_records`, returning `FileMetadata` objects in source order without
+  writes or model/vector dependencies. Candidate smoke output is unchanged
+  and existing 31 registry cases pass; dedicated listing tests and CLI follow.
+
+- **2026-12-22** — Verified replacement commit `c50ab11`, a clean worktree,
+  and all 303 offline tests. Begin the fourth remaining commit theme, list:
+  first demonstrate a sorted SQLite query over file records without opening
+  Chroma or creating model clients. Production listing and CLI tests follow.
 
 - **2026-12-22** — Confirmed cleanup integration and the once-per-batch
   indexing correction. Next add four shrink/empty versus immediate-success/

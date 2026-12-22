@@ -194,3 +194,14 @@ def save_indexed_file(
             """,
             (metadata.source, serialized),
         )
+
+
+def list_records(connection: sqlite3.Connection) -> list[FileMetadata]:
+    """Return indexed file records in source order without modifying the registry."""
+    rows = connection.execute(
+        "SELECT source, content_hash, ingested_at FROM documents ORDER BY source"
+    ).fetchall()
+    return [
+        FileMetadata(source=source, content_hash=content_hash, ingested_at=ingested_at)
+        for source, content_hash, ingested_at in rows
+    ]

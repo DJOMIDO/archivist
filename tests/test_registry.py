@@ -14,6 +14,7 @@ from archivist.registry import (
     get_index_profile,
     get_record,
     initialize_registry,
+    list_records,
     save_chunk_manifest,
     save_indexed_file,
     save_record,
@@ -342,3 +343,33 @@ def test_save_indexed_file_invalid_manifest_preserves_registry(
 
     assert tuple(connection.iterdump()) == before
     assert not connection.in_transaction
+
+
+def test_list_records_empty_registry_is_read_only(connection):
+    before = tuple(connection.iterdump())
+
+    assert list_records(connection) == []
+
+    assert connection.total_changes == 0
+    assert tuple(connection.iterdump()) == before
+
+
+def test_list_records_sorted_readback_preserves_all_fields(tmp_path, record):
+    path = tmp_path / "registry.sqlite3"
+    second = FileMetadata(
+        source="/notes/a.md",
+        content_hash=record.content_hash,
+        ingested_at="2026-12-22T12:00:00+00:00",
+    )
+    with closing(sqlite3.connect(path)) as connection:
+        initialize_registry(connection)
+        save_record(connection, record)
+        save_record(connection, second)
+
+    before = path.read_bytes()
+    uri = path.resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:
+        assert list_records(connection) == [second, record]
+        assert connection.total_changes == 0
+
+    assert path.read_bytes() == before

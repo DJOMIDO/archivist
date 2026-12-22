@@ -19,7 +19,7 @@ from archivist.config import Settings, get_settings
 from archivist.index_profile import INDEX_PACKAGE_NAMES, IndexProfile
 from archivist.indexing import get_embeddings, get_vector_store
 from archivist.qa import get_chat_model
-from archivist.registry import initialize_registry
+from archivist.registry import initialize_registry, list_records
 from archivist.splitting import SEPARATORS
 
 app = typer.Typer(
@@ -162,3 +162,30 @@ def ask(
             if reference.section is not None:
                 label = f"{label}, section {reference.section}"
             typer.echo(f"  - {label}")
+
+
+@app.command("list")
+def list_documents() -> None:
+    """List indexed document records without contacting the model server."""
+    settings = get_settings()
+    registry_path = settings.storage_dir / "registry.sqlite3"
+    if not registry_path.exists():
+        typer.echo("No indexed documents.")
+        return
+
+    uri = registry_path.resolve().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as registry:
+            records = list_records(registry)
+    except sqlite3.Error:
+        typer.echo("Error: cannot read the index registry.", err=True)
+        raise typer.Exit(code=1) from None
+
+    if not records:
+        typer.echo("No indexed documents.")
+        return
+    for record in records:
+        typer.echo(
+            f"{record.source} | {record.content_hash[:12]} | {record.ingested_at}"
+        )
+    typer.echo(f"Documents: {len(records)}")
