@@ -12,7 +12,7 @@ Update this file whenever the plan changes, and add an entry to the [Changelog](
 | M1.5 | Local model runtime evaluation | ✅ | `refactor/openai-compatible-llm-provider` |
 | M2 | Evaluation baseline | ✅ | `feat/eval-baseline` |
 | M3 | Multi-format ingestion | ✅ | `feat/multi-format-loaders` |
-| M4 | Agentic RAG with LangGraph | ⬜ | `feat/langgraph-agent` |
+| M4 | Agentic RAG with LangGraph | 🟡 | `feat/langgraph-agent` |
 | M5 | Retrieval quality | ⬜ | `feat/retrieval-improvements` |
 | M6 | Web UI (Streamlit) | ⬜ | `feat/streamlit-ui` |
 
@@ -466,12 +466,22 @@ no cross-process locking. These limits are documented in README and AGENTS.
 
 ---
 
-## M4 — Agentic RAG with LangGraph ⬜
+## M4 — Agentic RAG with LangGraph 🟡
 
 **Goal:** replace the linear chain with a LangGraph agent and support multi-turn chat.
 **Learning focus:** state, nodes, edges, conditional routing, tools, checkpointers / memory.
 
 - [ ] Define graph state (messages, retrieved docs, etc.)
+  - [x] Add LangGraph dependency (resolved version 1.3.6); verify graph imports
+  - [x] Verify a standalone single-node graph with a typed state update
+  - [x] Verify an empty node update preserves the input question
+  - [x] Verify a partial update adds a query while preserving the original question
+  - [x] Extract the initial question/query state into `agent/state.py`
+  - [x] Verify standalone message-history merging with `MessagesState`
+  - [x] Integrate message merging into `AgentState` and verify the project import
+  - [x] Add offline state behavior tests for message append/update and field preservation
+    - [x] Verify message append preserves question/query fields (1 targeted test)
+    - [x] Verify a same-ID message replaces the existing message in place
 - [ ] Retriever as a tool; agent decides whether to retrieve
 - [ ] Document relevance grading node
 - [ ] Query rewrite node + loop with a retry limit
@@ -536,6 +546,51 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2026-12-23** — Complete the initial M4 state lesson: the owner verified
+  same-ID message replacement, and final checks pass (334 offline tests,
+  Ruff lint, and formatting for 94 Python files). `AgentState` preserves the
+  question/query fields and inherits message merging from `MessagesState`.
+  This is a commit-ready checkpoint; retrieved-document state, agent routing,
+  and conversation persistence remain pending.
+
+- **2026-12-23** — The owner verified the first offline agent-state test
+  (1 passed): a new AI message appends after the human message while question
+  and query fields remain unchanged. Next test same-ID message replacement.
+
+- **2026-12-23** — The owner verified the message smoke through the project's
+  `AgentState`, now inheriting `MessagesState`: the question is retained and the
+  AI message is appended after the human message. Begin offline state behavior
+  tests; user verification of the first test is pending.
+
+- **2026-12-23** — The owner verified that the standalone message graph
+  retains the input human message when its node returns only a new AI message.
+  Next integrate the built-in message reducer through `AgentState` inheritance;
+  checkpoint persistence and cross-invocation memory remain pending.
+
+- **2026-12-23** — The owner extracted `AgentState` into `agent/state.py`
+  and verified unchanged smoke output through the project import. Next lesson
+  introduces `MessagesState` message merging in a separate offline graph;
+  message-history integration and state behavior tests remain pending.
+
+- **2026-12-23** — The owner verified that a partial query update preserves
+  the original question in the standalone graph. Next extract the initial
+  question/query schema into `agent/state.py`; message history and retrieved
+  documents will be added in later lessons.
+
+- **2026-12-23** — The owner verified that returning an empty dictionary
+  from the smoke graph node preserves the original question, including spaces.
+  Next exercise separates the original question from a normalized query using
+  a partial state update; project agent-state extraction remains pending.
+
+- **2026-12-23** — The owner verified `scripts/graph_state_smoke.py`:
+  a single-node graph replaces the question with its stripped value.
+  Next exercise: return an empty update and observe preservation of input state.
+
+- **2026-12-23** — Start M4 on `feat/langgraph-agent` from the merged M3
+  baseline. The owner added LangGraph (locked to 1.3.6); graph imports pass.
+  Next lesson: a standalone typed-state graph without model calls, before
+  extracting the project's agent state. User verification of the graph is pending.
 
 - **2026-12-23** — M3 complete after isolated six-format acceptance and a
   fresh real-model evaluation. Run `20261223T201021323716Z` has 100% source
