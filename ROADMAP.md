@@ -5,16 +5,16 @@ Update this file whenever the plan changes, and add an entry to the [Changelog](
 
 **Status legend:** ⬜ Not started · 🟡 In progress · ✅ Done · ⏸️ Deferred
 
-| Milestone | Title                          | Status | Branch                         |
-|-----------|--------------------------------|--------|--------------------------------|
-| M0        | Project scaffolding            | ✅     | `chore/project-scaffolding`    |
-| M1        | Minimal RAG pipeline (MD/TXT)  | ✅     | `feat/minimal-rag-pipeline`    |
-| M1.5      | Local model runtime evaluation | ✅     | `refactor/openai-compatible-llm-provider` |
-| M2        | Evaluation baseline            | ✅     | `feat/eval-baseline`           |
-| M3        | Multi-format ingestion         | ⬜     | `feat/multi-format-loaders`    |
-| M4        | Agentic RAG with LangGraph     | ⬜     | `feat/langgraph-agent`         |
-| M5        | Retrieval quality              | ⬜     | `feat/retrieval-improvements`  |
-| M6        | Web UI (Streamlit)             | ⬜     | `feat/streamlit-ui`            |
+| Milestone | Title | Status | Branch |
+| --- | --- | --- | --- |
+| M0 | Project scaffolding | ✅ | `chore/project-scaffolding` |
+| M1 | Minimal RAG pipeline (MD/TXT) | ✅ | `feat/minimal-rag-pipeline` |
+| M1.5 | Local model runtime evaluation | ✅ | `refactor/openai-compatible-llm-provider` |
+| M2 | Evaluation baseline | ✅ | `feat/eval-baseline` |
+| M3 | Multi-format ingestion | ✅ | `feat/multi-format-loaders` |
+| M4 | Agentic RAG with LangGraph | ⬜ | `feat/langgraph-agent` |
+| M5 | Retrieval quality | ⬜ | `feat/retrieval-improvements` |
+| M6 | Web UI (Streamlit) | ⬜ | `feat/streamlit-ui` |
 
 Large milestones may be split into several smaller branches; record them under the milestone.
 
@@ -201,7 +201,7 @@ local OpenAI-compatible server.
 **Verified quantization comparison (2026-11-02):**
 
 | Metric | MLX 8-bit | MLX 4-bit |
-|--------|-----------|-----------|
+| --- | --- | --- |
 | Candidate model | `archivist/qwen35-8bit` | `archivist/qwen35-4bit` |
 | Run | `20261102T104331523050Z` | `20261102T105018572021Z` |
 | Grading batch | `20261102T104456095520Z` | `20261102T105639547639Z` |
@@ -243,7 +243,7 @@ retrieval k=4 with no distance threshold. Judge: the same model/variant at
 temperature 0, thinking off, using rubric `reference-v1`.
 
 | Metric | Result |
-|--------|--------|
+| --- | --- |
 | Corpus / cases | 6 documents / 12 questions |
 | Mean source recall | 100% across 9 answerable cases |
 | Reference-grade coverage | 12/12 |
@@ -285,22 +285,184 @@ recorded baseline above. Its reviews remain separate from the newer run.
 
 ---
 
-## M3 — Multi-format ingestion ⬜
+## M3 — Multi-format ingestion ✅
 
 **Goal:** ingest all target formats with rich metadata and incremental indexing.
 **Learning focus:** document loaders, metadata design, idempotent pipelines.
 
-- [ ] Loader registry keyed by file extension
-- [ ] PDF loader (page numbers in metadata)
-- [ ] DOCX loader
-- [ ] HTML loader (strip boilerplate)
-- [ ] EPUB loader (chapter/section metadata)
-- [ ] Metadata: `file_type`, `page`/`section`, `ingested_at`, `content_hash`
-- [ ] Document registry + content-hash dedup; replace chunks of changed files
-- [ ] CLI: `archivist list`, `archivist remove <source>`
-- [ ] Re-run M2 eval
+- [x] Loader registry keyed by file extension
+  - [x] Verify a standalone MD/TXT dispatch prototype returning `list[Document]`
+  - [x] Refactor loaders into a package and preserve existing imports (128 existing tests pass)
+  - [x] Add offline tests for dispatch, unsupported extensions, and multi-Document flattening
+- [x] PDF loader (page numbers in metadata)
+  - [x] Verify a standalone pypdf text-extraction prototype on a multi-page PDF
+  - [x] Extract `load_pdf` and verify unchanged real-PDF smoke output
+  - [x] Add tests for page text, metadata, empty pages, and missing files
+  - [x] Include page identity in chunk IDs to avoid cross-page collisions
+  - [x] Register PDF discovery and verify mixed-format recursive loading
+- [x] DOCX loader
+  - [x] Verify a standalone docx2txt prototype returning one Document per file
+  - [x] Extract `load_docx` and verify unchanged smoke output
+  - [x] Test text/metadata, empty content, and missing/corrupt files
+  - [x] Register DOCX discovery and verify mixed-format loading
+  - [x] Smoke-test real DOCX ingestion and grounded answers with source citations
+- [x] HTML loader (strip boilerplate)
+  - [x] Verify a standalone Beautiful Soup prototype on a controlled UTF-8 HTML file
+  - [x] Extract `load_html` and verify unchanged smoke output
+  - [x] Test cleanup/metadata, bodyless fragments, empty content, and missing files
+  - [x] Register `.html`/`.htm` discovery and verify mixed-format loading
+  - [x] Smoke-test HTML ingestion and grounded answers with source citations
+- [x] EPUB loader (chapter/section metadata)
+  - [x] Inspect EPUB spine order and internal content-file identities in a standalone prototype
+  - [x] Verify spine-ordered text extraction with internal file paths as section metadata
+  - [x] Extract `load_epub` and verify unchanged smoke output
+  - [x] Test reading order/filtering/metadata/errors on generated EPUB input
+  - [x] Register EPUB discovery and verify mixed-format loading
+  - [x] Smoke-test real EPUB ingestion and grounded answers with section citations
+  - [x] Include section identity in chunk IDs
+- [x] Metadata: `file_type`, `page`/`section`, `ingested_at`, `content_hash`
+  - [x] Verify standalone streaming SHA-256 fingerprints of raw file bytes
+  - [x] Extract `hash_file` into `metadata.py` and verify unchanged smoke output
+  - [x] Test known digests, content changes, path independence, binary bytes, and errors
+  - [x] Verify standalone UTC ISO 8601 ingestion timestamp construction
+  - [x] Extract immutable `FileMetadata` and explicit-time `build_file_metadata`
+  - [x] Test metadata fields, UTC normalization, timezone rejection, and hash/time independence
+  - [x] Verify standalone file-metadata merging and propagation through splitting
+  - [x] Extract `attach_file_metadata`, preserving Document fields and validating source identity
+  - [x] Test page/section propagation, Document ID preservation, copy isolation, and source rejection
+  - [x] Integrate file metadata into ingestion with an explicit timestamp
+  - [x] Add pipeline regression coverage for metadata read through a reopened Chroma instance
+- [x] Document registry + content-hash dedup; replace chunks of changed files
+  - [x] Verify a standalone SQLite registry prototype keyed by canonical source path
+  - [x] Extract connection-injected registry initialization/read/upsert functions
+  - [x] Test registry persistence and source-keyed updates
+  - [x] Integrate registry saves after successful vector writes
+  - [x] Test committed success records and preservation of missing/existing records on indexing failure
+  - [x] Verify read-only content classification (unchanged smoke and three automated branches)
+  - [x] Extract `get_content_status` and test all branches without modifying registry records
+  - [x] Verify standalone deterministic index-profile fingerprinting
+  - [x] Extract explicit validated `IndexProfile` and deterministic fingerprint function
+  - [x] Test profile serialization, deterministic hashing, index-field sensitivity, and rejected inputs
+  - [x] Verify standalone profile-table initialization and matching-profile readback
+  - [x] Verify profile mismatch rejection preserves the saved baseline
+  - [x] Extract profile-table initialization, integrity-checked lookup, and compatibility enforcement
+  - [x] Test profile persistence, mismatch/corruption preservation, and legacy registry rejection
+  - [x] Verify standalone rejection of unprofiled non-empty Chroma collections
+  - [x] Extract `pipeline.ensure_index_compatible` and verify unchanged smoke behavior
+  - [x] Test profile compatibility across the registry and Chroma collection
+  - [x] Enforce index-profile compatibility before CLI ingestion
+  - [x] Test CLI profile persistence and rejection before ingestion with existing data preserved
+  - [x] Enforce index-profile compatibility during evaluation preparation
+  - [x] Test evaluation profile provenance and stop-before-ingest behavior on compatibility failure
+  - [x] Verify a read-only query-profile prototype comparing requested embedding model and endpoint
+  - [x] Commit-ready checkpoint: registry persistence and ingestion/evaluation profile guards (227 offline tests)
+  - [x] Extract `pipeline.ensure_query_compatible` and verify the read-only smoke
+  - [x] Test query configuration match/refusal without registry writes
+  - [x] Enforce read-only query-profile checks before CLI model/store setup
+  - [x] Test CLI query refusal before model/store setup
+  - [x] Check evaluation query configuration before result/manifest writes
+  - [x] Test evaluation query refusal preserves the prepared run
+  - [x] Validate embedding compatibility before querying existing indexes
+  - [x] Query-guard checkpoint: committed CLI/evaluation protection (239 offline tests)
+  - [x] Demonstrate unchanged registry content with partially missing vectors
+  - [x] Compare expected/actual chunk ID sets, including equal-count mismatches
+  - [x] Detect replaced chunk text despite unchanged IDs using per-chunk digests
+  - [x] Extract a pure chunk text-manifest builder with duplicate-ID/length checks
+  - [x] Test chunk text-manifest construction before adding registry persistence
+  - [x] Verify standalone SQLite chunk-manifest persistence across connections
+  - [x] Extract source-keyed manifest initialization/read/upsert with strict JSON types
+  - [x] Test manifest persistence, replacement, missing/empty distinction, and invalid data
+  - [x] Extract read-only source manifest comparison against Chroma IDs/text
+  - [x] Test source comparison across missing/empty/matching/damaged indexes
+  - [x] Commit manifest persistence/comparison foundation (269 offline tests)
+  - [x] Save file metadata and its manifest in one SQLite transaction
+  - [x] Test atomic success and rollback before enabling unchanged-file skipping
+  - [x] Persist per-source expected manifests after successful vector indexing
+  - [x] Test ingestion manifest provenance, empty files, and failure preservation
+  - [x] Enable conservative unchanged-file skipping and report skipped-file counts
+  - [x] Test no parse/split/embed/write on skipped files and conservative refusal cases
+  - [x] Guard skipping with index configuration compatibility and registry/vector consistency checks
+  - [x] Commit unchanged-file skipping (292 offline tests)
+  - [x] Verify standalone replacement removes obsolete source IDs after upsert
+  - [x] Extract source-scoped obsolete-ID cleanup with missing-expected-ID refusal
+  - [x] Test cleanup isolation, empty replacements, missing IDs, and delete failures
+  - [x] Clean up obsolete IDs after upsert and before saving each source's new manifest
+  - [x] Integrate changed-file cleanup and test shrink/empty/failure/retry behavior
+  - [x] Commit changed-file replacement and cleanup (303 offline tests)
+- [x] CLI: `archivist list`, `archivist remove <source>`
+  - [x] Prototype sorted registry listing without model/vector-store calls
+  - [x] Extract source-sorted `list_records` returning typed file metadata
+  - [x] Test empty and sorted read-only registry listing
+  - [x] Wire `archivist list` without initializing missing storage or model clients
+  - [x] Test CLI listing and update usage documentation
+  - [x] Extract/test registry listing and wire/test the read-only CLI command
+  - [x] Commit offline document listing (310 offline tests)
+  - [x] Prototype atomic source-scoped registry record/manifest removal
+  - [x] Extract `delete_file_records` with atomic deletion and repeat-safe return value
+  - [x] Test full/partial/missing record deletion and second-DELETE rollback
+  - [x] Add vector-first `remove_document` with post-delete emptiness verification
+  - [x] Extract/test registry removal and vector-first pipeline removal with retry behavior
+  - [x] Open existing Chroma without an embedding client and wire offline CLI remove
+  - [x] Test maintenance factory without embeddings and missing-store/collection refusal
+  - [x] Wire/test offline CLI removal and document usage
+  - [x] Commit offline source removal (332 offline tests)
+- [x] Include page/section in answer context and displayed citations
+  - [x] Preserve EPUB section identity in context, Citation records, and CLI display
+  - [x] Include PDF page numbers in numbered answer context
+  - [x] Map passage references to unique source/page records in citation order
+  - [x] Preserve source paths separately from page-aware citation display
+  - [x] Smoke-test real PDF ingestion and verify answer citations against PDF pages
+- [x] Re-run M2 eval
+
+**M3 final acceptance:**
+
+- [x] Run isolated six-format import/repeat/shrink/remove/re-import smoke
+- [x] Run a fresh local-model M2 evaluation and record provenance/results
+- [x] Complete README/architecture/roadmap closeout and final checks
 
 **Done when:** a mixed-format folder ingests cleanly, re-ingesting is a no-op, and citations show page/section.
+
+**M3 acceptance — 2026-12-23:** 332 offline tests pass, Ruff lint and formatting
+pass for 89 Python files, and all 12 evaluation cases validate. The isolated
+six-format smoke passed with five copied local samples and generated Markdown:
+6 files, 31 loaded Documents, 477 chunks; repeat ingestion skipped all six with
+storage unchanged, Markdown shrink removed obsolete chunks, and HTML removal/
+re-import preserved the original file and skipped other sources. Fake embeddings
+verify ingestion behavior and metadata, not semantic quality.
+
+The fresh real-model run is `20261223T201021323716Z`, grading batch
+`20261223T201150686500Z`. Its saved report matches an offline recomputation;
+all six real-index source manifests match Chroma. Case/corpus and prompt hashes
+match the historical 8-bit M2 run `20261102T104331523050Z`.
+
+| Metric | M3 rerun |
+| --- | --- |
+| Cases / answerable source-recall cases | 12 / 9 |
+| Mean source recall | 100% |
+| Reference-grade coverage | 12/12 |
+| Reference matches | 11/12 (91.7%) |
+| Mean retrieval time | 0.249 s |
+| Mean generation time | 5.482 s |
+
+Candidate/judge: verified `archivist/qwen35-8bit`, safetensors 8-bit; candidate
+temperature 0.2, judge temperature 0, reasoning disabled. Requested chat context/
+parallelism: 8192/1; observed before and after the run: 50432/1. Post-run inspection
+also confirms Qwen3-Embedding-0.6B GGUF Q8_0, loaded context 8192. Single-run
+timings include request overhead and have no controlled warm-up.
+
+`cross-source-002` retrieved both exports and backup sources, but the answer first
+claimed conversation exports include originals, then said they do not. Manual
+inspection confirms the contradiction; reference-v1 correctly rejected it. Keep
+the failure as recorded answer-quality evidence rather than rerunning to select
+a passing result. This single observation does not attribute the score change
+to ingestion. Reference matching is a judge verdict, not an automatic citation-
+accuracy score. Contradictory cross-source generation remains for M4/M5 work.
+
+Known storage limits: text manifests check IDs/text, not embedding values or all
+metadata. Profiles do not detect changed server weights behind the same model
+identifier. SQLite and Chroma are not jointly atomic; operations are retryable
+but may leave partial vector changes on failure. Writers are sequential, with
+no cross-process locking. These limits are documented in README and AGENTS.
 
 ---
 
@@ -339,6 +501,7 @@ recorded baseline above. Its reviews remain separate from the newer run.
 - [ ] MMR retrieval
 - [ ] Hybrid retrieval (BM25 + vectors)
 - [ ] Reranking step
+- [ ] Evaluate contradictory cross-source answers, including the M3 `cross-source-002` failure
 - [ ] Metadata filters (by file type / source)
 - [ ] Record each experiment's eval result here
 
@@ -373,6 +536,733 @@ recorded baseline above. Its reviews remain separate from the newer run.
 ---
 
 ## Changelog
+
+- **2026-12-23** — M3 complete after isolated six-format acceptance and a
+  fresh real-model evaluation. Run `20261223T201021323716Z` has 100% source
+  recall and 11/12 reference matches; the rejected cross-source answer contains
+  a verified contradiction. Saved report recomputation and all six real-index
+  manifests pass. Final checks: 332 tests, Ruff lint/format (89 files), and
+  12-case validation. Updated usage, architecture, retry/integrity limits, and
+  preserved requested/observed model-load provenance. No Git commit was made.
+
+- **2026-12-23** — The owner loaded `archivist/qwen35-8bit` and provided
+  `lms ps --json`: safetensors, quantization 8-bit, selected variant
+  `archivist/qwen35-8bit@8bit`, parallelism 1, actual context 50432 after
+  requesting 8192. Use that explicit alias for candidate and judge in a fresh
+  M2 run; preserve the observed/requested discrepancy. This is setup evidence,
+  not an evaluation result or controlled timing comparison.
+
+- **2026-12-23** — Rechecked LM Studio outside the sandbox: API server runs
+  on port 1234; no models are loaded. Installed aliases explicitly report
+  `archivist/qwen35-8bit` as 8-bit and `archivist/qwen35-4bit` as 4-bit; the
+  unqualified Qwen Hub key currently selects 4-bit. Next load the explicit
+  8-bit alias with requested context 8192/parallelism 1 and inspect the actual
+  load profile before a fresh evaluation. No evaluation run has started.
+
+- **2026-12-23** — The owner verified mixed-format acceptance. The 12-case
+  evaluation dataset validates; configured endpoint is localhost:1234 with
+  Qwen3.5-9B chat, Qwen3 embedding, temperature 0.2, and reasoning disabled.
+  The local API server reports stopped; available/loaded model identities and
+  quantization are not yet reverified. Start the server and inspect models
+  before preparing a fresh real-model M2 run; old artifacts remain untouched.
+
+- **2026-12-22** — Start the sixth remaining commit theme, final acceptance.
+  Candidate isolated smoke uses copies of five local format samples and a
+  generated Markdown file, with deterministic fake embeddings: 6 files,
+  31 loaded Documents, 477 chunks; repeat import skips all six unchanged;
+  Markdown shrink and HTML remove/re-import pass. This is ingestion/metadata
+  acceptance, not semantic retrieval or real-model answer-quality evidence.
+  Owner script entry and a fresh real-model M2 run remain pending.
+
+- **2026-12-22** — Verified remove commit `d801477` from a clean worktree:
+  all 332 offline tests and Ruff lint/format (88 files) pass. Incremental
+  indexing and list/remove requirements are complete. The fifth agreed commit
+  theme is done; mixed-format acceptance, a fresh M2 evaluation, and final
+  documentation remain before marking M3 complete.
+
+- **2026-12-22** — The owner verified successful offline CLI removal cases.
+  Added README removal usage, original-file preservation, and retry semantics.
+  Final candidate CLI cases cover missing/corrupt/schemaless registries,
+  missing vector storage, and pipeline error reporting with records preserved
+  (27 CLI cases pass). Owner entry and full checks precede the fifth commit.
+
+- **2026-12-22** — The owner verified maintenance-factory tests. Next add
+  two real temporary-index CLI removal cases with present/missing originals,
+  relative source paths, repeated deletion, retained other-source/profile
+  records, and blocked embedding/chat/normal vector-store factories.
+  Candidate CLI tests pass (22 cases); refusal tests and usage docs follow.
+
+- **2026-12-22** — Confirmed offline maintenance factory and CLI removal
+  are present; the owner reports 322 tests passing. Missing real storage is
+  expected and does not block isolated tests. Next add three factory cases
+  for opening without embeddings, refusing missing directories, and refusing
+  missing collections without creation (18 candidate indexing cases pass).
+
+- **2026-12-22** — The owner verified seven pipeline removal cases. Next
+  add an existing-collection maintenance factory with no embedding client and
+  wire CLI remove through an existing read/write registry, checking table
+  presence before vector deletion. Candidate smoke removes a source whose
+  original file is gone, verifies no model factories, and passes 322 tests.
+  Dedicated maintenance-factory/CLI tests and documentation follow.
+
+- **2026-12-22** — The owner verified vector-first removal smoke. Next add
+  seven pipeline cases for full/registry-only/vector-only/missing states,
+  thrown or silent vector-delete failure with retry, and SQLite failure after
+  vectors are gone. Candidate pipeline tests pass (50 cases), including other
+  source and original-file preservation. Offline CLI wiring remains next.
+
+- **2026-12-22** — The owner verified registry deletion tests. Next add
+  `RemoveResult` and vector-first `remove_document`; verify the source has
+  no remaining chunks before removing SQLite rows. Candidate combined smoke
+  preserves another source and supports repeat removal; existing 43 pipeline
+  cases pass. Failure/retry tests and offline CLI wiring follow.
+
+- **2026-12-22** — The owner verified registry deletion extraction. Next
+  add five cases covering full/partial/missing source records, repeat deletion,
+  other-source/profile preservation, and rollback when the second DELETE
+  fails. Candidate registry tests pass (38 cases); pipeline removal follows.
+
+- **2026-12-22** — The owner verified atomic SQLite deletion prototype.
+  Next extract `delete_file_records`, removing a source's file record and
+  manifest in one transaction and returning whether either row existed.
+  Candidate smoke verifies repeat deletion returns false and existing 33
+  registry cases pass; dedicated deletion/rollback tests follow.
+
+- **2026-12-22** — Begin the fifth remaining commit theme, remove. Reuse
+  obsolete-ID cleanup with an empty expected set for source-scoped vector
+  deletion. The first new standalone experiment deletes a file record and its
+  manifest in one SQLite transaction, preserving another source. Extraction,
+  vector-first orchestration, offline CLI, and failure/retry tests follow.
+
+- **2026-12-22** — Verified listing commit `9327269`, a clean worktree,
+  and all 310 offline tests. The fourth agreed commit theme is complete.
+  Remaining themes are source-scoped remove and final M3 mixed-format/M2
+  evaluation/documentation acceptance. No branches or commits were created.
+
+- **2026-12-22** — The owner verified CLI listing integration. Added README
+  usage and prepared five offline CLI cases for missing/empty/populated,
+  corrupt, and schemaless registries. Candidate tests verify sorted output,
+  preserved registry bytes, no storage creation, and no model/vector factory
+  calls (20 CLI cases pass). Owner test entry precedes the fourth commit.
+
+- **2026-12-22** — The owner verified registry listing tests. Next wire
+  `archivist list` to a read-only SQLite connection; missing storage returns
+  an empty-list message without creation, and unreadable registries produce
+  a short error. Candidate smoke verifies no model/vector factory calls and
+  the existing 15 CLI cases pass. Dedicated CLI tests follow.
+
+- **2026-12-22** — Confirmed typed registry listing extraction. Next add
+  empty-read and sorted readback cases, verifying all fields, distinct sources
+  sharing a hash, and no writes through a reopened read-only connection.
+  Candidate registry tests pass (33 cases); CLI integration follows.
+
+- **2026-12-22** — The owner verified sorted SQLite listing. Next extract
+  `list_records`, returning `FileMetadata` objects in source order without
+  writes or model/vector dependencies. Candidate smoke output is unchanged
+  and existing 31 registry cases pass; dedicated listing tests and CLI follow.
+
+- **2026-12-22** — Verified replacement commit `c50ab11`, a clean worktree,
+  and all 303 offline tests. Begin the fourth remaining commit theme, list:
+  first demonstrate a sorted SQLite query over file records without opening
+  Chroma or creating model clients. Production listing and CLI tests follow.
+
+- **2026-12-22** — Confirmed cleanup integration and the once-per-batch
+  indexing correction. Next add four shrink/empty versus immediate-success/
+  cleanup-failure-and-retry cases. They verify unchanged SQLite on failure,
+  exact final IDs/text, other-source preservation, and a no-op repeat after
+  successful replacement. Candidate pipeline tests pass (43 cases).
+
+- **2026-12-22** — Review found `index_chunks` accidentally indented inside
+  the manifest-building loop, repeating whole-batch embedding despite stable
+  final IDs. A candidate regression test reproduces two calls for two chunks;
+  dedenting the call makes all 39 pipeline cases pass. Owner correction is
+  pending before shrink/empty and cleanup-failure/retry acceptance tests.
+
+- **2026-12-22** — The owner verified six obsolete-ID cleanup tests. Next
+  integrate cleanup into ingestion after upsert and before each source's
+  SQLite save, propagating delete failures without recording new success.
+  Candidate integration passes all 298 offline tests. Shrink/empty and
+  cleanup-failure/retry integration coverage remain pending.
+
+- **2026-12-22** — The owner verified obsolete-ID cleanup extraction.
+  Next add six cases covering retained/removed/all-empty ID sets, source
+  isolation, missing-expected-ID refusal, delete-error propagation, and an
+  unknown empty source. Candidate indexing tests pass (15 cases); owner test
+  entry and ingestion integration remain pending.
+
+- **2026-12-22** — Verified the replacement prototype removes one obsolete
+  tail while preserving another source. Next extract `remove_obsolete_chunks`
+  into indexing.py. Read actual source IDs after upsert, require all expected
+  IDs to exist before deletion, and remove only unexpected IDs for that source.
+  Dedicated tests and ingestion integration remain pending.
+
+- **2026-12-22** — Verified skip commit `483f5e4` and all 292 offline tests.
+  Begin the third remaining commit theme: changed-file replacement. The first
+  temporary-store experiment shows upsert alone retains an obsolete tail;
+  delete old source IDs absent from the replacement after successful upsert,
+  preserving another source. Production cleanup and failure/retry tests follow.
+
+- **2026-12-22** — The owner verified five skip-refusal cases. Final skip
+  acceptance tests cover mixed-directory processing, size/overlap mismatch
+  before loading, and CLI skip reporting for normal and empty files. Candidate
+  pipeline/CLI suites pass (53 cases); owner entry and full checks precede the
+  second agreed commit. Changed-file obsolete-chunk cleanup remains next.
+
+- **2026-12-22** — The owner verified repeat-ingestion no-processing and
+  storage-preservation coverage. Next add five refusal cases: missing profile
+  or manifest, changed source bytes, missing chunk, and changed stored text.
+  Candidate pipeline tests pass (35 cases), including reprocessing and saved
+  metadata/manifest checks. Remaining mixed-directory/config/CLI checks follow.
+
+- **2026-12-22** — The owner verified unchanged-file skip integration.
+  Next test that a repeat directory ingestion skips both files without
+  loader/splitter/indexer calls or registry/vector-content changes. Candidate
+  pipeline tests pass (30 cases); remaining skip refusal cases follow.
+
+- **2026-12-22** — The owner reports 281 tests passing with ingestion-manifest
+  coverage. Next enable skips only with a saved compatible chunking profile,
+  unchanged file hash, and matching source text manifest. Missing profiles
+  conservatively disable skips. Add skipped-file counts and an early return
+  when no files need indexing; retain full profile checks at CLI/eval entry.
+  Candidate code passes 281 tests and a no-loader/splitter/indexer smoke check;
+  owner implementation and dedicated skip tests remain pending.
+
+- **2026-12-22** — Prepared six ingestion-manifest regression cases:
+  expected per-source digests come from planned text even if a test writer
+  changes stored text; empty/whitespace files save explicit empty manifests;
+  partial vector-write failures preserve missing/existing SQLite records and
+  manifests. Candidate pipeline tests pass (29 cases); owner entry is pending.
+
+- **2026-12-22** — Confirmed ingestion now builds expected text manifests
+  from planned chunks before indexing and saves each source's manifest with
+  its file record after successful vector writes. The owner reports all 275
+  tests passing after correcting an import typo and docstring indentation.
+  Dedicated ingestion manifest tests and unchanged-file skipping remain next.
+
+- **2026-12-22** — Restored the missing Python 3.13.5 runtime and recreated
+  the virtual environment with `uv sync --locked --python 3.13.5`, preserving
+  the dependency lockfile. Verified 275 offline tests, Ruff lint/format, and
+  all 12 evaluation cases. Ingestion still uses the old record-only save;
+  resume the pending per-source manifest integration as the next lesson.
+
+- **2026-11-10** — Verified six atomic-save cases. Next wire ingestion to
+  compute expected chunk manifests before vector writes, group them by source,
+  and save each manifest with its file record after indexing succeeds. Empty
+  files retain explicit empty manifests. Candidate integration passes all
+  275 offline tests; dedicated integration coverage and skipping follow.
+
+- **2026-11-09** — Confirmed `save_indexed_file` is present. Next add six
+  cases for committed updates/empty manifests through a new connection,
+  rollback when the second SQL statement fails for new/existing sources,
+  and preservation on invalid input. Candidate registry tests pass (31 cases);
+  production ingestion still uses the previous save path until integration.
+
+- **2026-11-09** — Verified commit `6ba520a` from a clean worktree: 269
+  offline tests, Ruff lint, and formatting for 85 files pass. Start the second
+  remaining commit theme, unchanged-file skipping, by adding an atomic SQLite
+  file-record/manifest save. Existing save helpers commit independently and
+  must not be nested to claim a shared transaction. Chroma remains outside
+  the SQLite transaction; ingestion integration follows after rollback tests.
+
+- **2026-11-08** — The owner verified source-manifest comparison in the
+  smoke script. Next add nine real-Chroma/fake-embedding cases for absent
+  versus empty manifests, matching/damaged data, unrelated sources, and
+  read-only storage preservation. Candidate pipeline tests pass (23 cases);
+  owner entry and final commit checks remain pending.
+
+- **2026-11-08** — Verified all 25 registry cases, including strict manifest
+  persistence and rejection paths. Next extract `source_manifest_matches`:
+  compare the saved source manifest with source-filtered Chroma IDs/text;
+  an absent manifest never counts as a match. This read-only comparison does
+  not validate metadata or embedding values and is not yet an ingestion skip.
+
+- **2026-11-08** — Confirmed manifest initialization/read/upsert extraction.
+  Next add persistence, source-isolation, whole-manifest replacement,
+  missing/empty, invalid-input preservation, and corrupt-JSON read tests.
+  Fixed eleven MD060 table-format diagnostics using the installed markdownlint
+  engine; existing long-line diagnostics are separate from these table warnings.
+
+- **2026-11-08** — Verified the owner's standalone manifest round trip through
+  a new read-only connection. Next extract source-keyed manifest storage into
+  registry.py, preserving missing (`None`) versus saved empty (`{}`) manifests,
+  using strict string-to-string JSON validation and source-keyed replacement.
+  Production ingestion and atomic file-record/manifest saves remain pending.
+
+- **2026-11-08** — Resume M3 in lesson mode at the pending standalone SQLite
+  chunk-manifest persistence experiment. Keep the agreed six remaining commit
+  themes: manifest persistence/consistency, unchanged-file skipping, changed-file
+  replacement, list, remove, and mixed-format/M2 evaluation/documentation closeout.
+  The owner enters implementation code; agents maintain the roadmap directly.
+
+- **2026-11-04** — Verified all ten chunk-manifest unit cases on the committed
+  implementation. Continue M3 in small steps within the six agreed remaining
+  commit themes. The next standalone experiment saves a source-keyed JSON
+  manifest and reads it back through a new read-only SQLite connection.
+
+- **2026-11-04** — Confirmed the pure chunk-manifest builder and smoke-script
+  integration are present. The next lesson adds ten offline cases covering
+  fixed text digests, Unicode/empty text, distinct IDs with identical text,
+  duplicate IDs, length mismatch, empty input, and pairing/input preservation.
+  Candidate tests pass against the current helper; owner test entry is pending.
+
+- **2026-11-04** — Verified the same-ID text-replacement experiment. Begin
+  extracting `chunk_manifest.build_chunk_manifest`, mapping explicit IDs to
+  UTF-8 text SHA-256 digests, with duplicate-ID and input-length rejection.
+  The helper is independent of Chroma and SQLite; metadata/vector validation
+  and persisted manifests remain separate pending work.
+
+- **2026-11-04** — The owner verified expected/actual ID-set comparisons,
+  including equal-count mismatches. Next extend the temporary prototype with
+  per-chunk text SHA-256 digests to detect same-ID text replacement. This
+  experiment does not validate metadata or embedding values; persisted chunk
+  manifests and production skip decisions remain pending.
+
+- **2026-11-04** — Verified the temporary registry/vector experiment:
+  deleting one of two chunks leaves the registry content status unchanged.
+  Extend the prototype to compare independently recorded expected chunk IDs
+  with actual source-filtered IDs and expose equal-count replacements.
+  Expected IDs are still experiment constants, not persisted registry state.
+
+- **2026-11-04** — Verified query-guard commit `3e0c316` from a clean worktree:
+  239 offline tests, repository-wide Ruff lint, and formatting for 81 files pass.
+  CLI and evaluation refuse incompatible query settings before backend setup;
+  evaluation refusal preserves the indexed manifest and creates no results.
+  Begin incremental-index consistency lessons with a temporary-store experiment:
+  an unchanged file hash does not establish that all prior chunks still exist.
+
+- **2026-11-04** — Evaluation execution now verifies the recorded embedding
+  model and requested endpoint against a read-only registry before output or
+  manifest writes, then uses the validated profile for its embedding factory.
+  The owner reports tests passing. Dedicated refusal cases and a successful
+  run with a changed current embedding setting are the final tests for this
+  focused query-guard commit stage.
+
+- **2026-11-04** — The owner reports CLI refusal tests passing for missing
+  registry/profile and changed embedding model/endpoint. They assert neither
+  backend factory runs and storage remains unchanged. Next apply read-only
+  compatibility checks before evaluation output creation, using the recorded
+  embedding model and the requested endpoint; refusal workflow tests follow.
+
+- **2026-11-04** — CLI ask now checks the registry through a read-only
+  connection before constructing model clients or opening Chroma. The owner
+  reports tests passing after explicitly preparing profiles for offline query
+  fixtures. Next cover missing registry/profile and changed embedding settings
+  at the CLI boundary, including factory non-invocation and unchanged storage.
+
+- **2026-11-04** — The owner reports the four query-guard cases passing:
+  matching settings return the profile, changed model/endpoint and missing
+  profile are rejected, and read-only checks preserve registry contents.
+  Next integrate the guard into CLI ask and explicitly seed profiles for
+  existing offline query tests; entry-point refusal tests follow.
+
+- **2026-11-04** — Extracted `pipeline.ensure_query_compatible` and switched
+  the read-only smoke to use it. The owner reports 227 tests and Ruff passing;
+  matching settings succeed, while a changed model or missing profile is
+  rejected. Dedicated query-guard tests and production entry wiring remain pending.
+
+- **2026-11-03** — Start the next focused query-guard commit stage after a
+  clean-worktree checkpoint. Extract the verified prototype into
+  pipeline.ensure_query_compatible, returning the validated stored profile;
+  missing/mismatched configuration raises without initializing any profile.
+  Tests and CLI/evaluation query wiring follow before the next commit checkpoint.
+
+- **2026-11-03** — Close a commit-ready registry/profile-guard checkpoint:
+  227 offline tests, repository-wide Ruff lint, and all 81 Python files pass
+  formatting checks. Query checking remains a standalone prototype; production
+  query guards, unchanged-file skip/replacement, list/remove, and M2 rerun remain
+  separate follow-up work. Commit this verified stage before the next lesson.
+
+- **2026-11-03** — The owner verified matching query configuration succeeds,
+  while a different requested embedding model and a missing stored profile are
+  rejected by the temporary read-only prototype. Module extraction, regression
+  tests, and production query/evaluation integration remain pending.
+
+- **2026-11-03** — Verified all 227 offline tests, including evaluation profile
+  provenance and guard-failure orchestration. Next lesson previews query-time
+  model/endpoint checks against a stored profile using a read-only connection.
+  Query checks reject missing profiles and do not initialize them. They compare
+  requested configuration, not loaded-weight identity; CLI/eval query integration
+  and per-source vector completeness checks remain pending.
+
+- **2026-11-03** — Verified all 225 offline tests after evaluation preparation
+  profile integration. Next lesson checks saved profiles against captured run
+  parameters and injects a guard failure to verify no ingestion, no indexed
+  manifest status/counts, and no fabricated registry records. These are script
+  orchestration checks; actual compatibility decisions have separate tests.
+
+- **2026-11-03** — Verified all 225 offline tests after CLI guard coverage.
+  Next lesson adds the same guard to evaluation preparation, derives the index
+  profile from the captured RunParameters/runtime inputs, records its registry
+  path in new manifests, and uses the checked profile for embedding/splitting.
+  Candidate changes pass 225 tests plus targeted saved-profile/failure probes;
+  existing evaluation artifacts are not rewritten.
+
+- **2026-11-03** — Verified all 223 offline tests after CLI ingest profile
+  enforcement. The CLI collects shared version inputs, reuses the checked store,
+  and reports compatibility failures before ingestion. Next lesson extends
+  CLI tests for persisted settings and refusal of unprofiled/mismatched stores,
+  asserting ingestion is not called and prior records/data remain unchanged.
+
+- **2026-11-03** — Verified all 223 offline tests, including cross-store
+  profile initialization/match/refusal with preserved data. Next lesson wires
+  CLI ingestion to a profile built from explicit settings/runtime versions,
+  shares the relevant package-name list with the smoke script, and reports
+  compatibility failures before ingestion. Evaluation/query entry integration
+  and per-source completeness checks remain pending.
+
+- **2026-11-03** — Extracted the cross-store profile guard; the owner reports
+  the seeded-vector smoke is rejected as expected. Next lesson tests empty-index
+  initialization, refusal of unprofiled vectors, and matching/mismatching
+  profiles with preserved existing vectors and profile records. These tests
+  do not establish per-source chunk completeness or production skip behavior.
+
+- **2026-11-03** — The owner verified the index-guard prototype: empty temporary
+  Chroma permits profile creation, while seeded vectors without a profile are
+  rejected. Next lesson extracts pipeline.ensure_index_compatible without
+  calling it from production ingest yet. The helper checks initialization and
+  profile compatibility, not per-source chunk completeness or concurrent writes.
+
+- **2026-11-03** — Verified both actual index-guard smoke script branches:
+  empty temporary Chroma initializes a profile; seeded unprofiled Chroma is
+  rejected. Next lesson extracts the cross-store guard into pipeline.py while
+  registry.py remains SQLite-only. The guard does not yet check per-source
+  chunk completeness and is not called by production ingest/ask.
+
+- **2026-11-03** — Verified all 219 offline tests, including seven registry
+  profile cases. Next lesson uses temporary Chroma/SQLite and fake embeddings
+  to distinguish a new empty collection from existing vectors without a profile.
+  Probe one ID through public get(limit=1, include=[]); no real indexes are
+  relabeled and production enforcement is still pending.
+
+- **2026-11-03** — The owner verified extracted profile helpers reject chunk
+  changes and preserve the matching baseline. Next lesson adds reopen/match
+  checks, preserved mismatch/corruption cases (invalid JSON, invalid model,
+  changed JSON, changed digest), and rejection of pre-profile file records.
+  Production profile enforcement remains pending.
+
+- **2026-11-03** — Begin profile persistence extraction into registry helpers.
+  Initialization adds the profile table without deleting file records; lookup
+  validates stored JSON/digest, and ensure returns created/matching status.
+  A registry with file records but no profile must not be relabeled with current
+  settings. Checking for unregistered Chroma data remains an entry-point task
+  before production profile initialization. Candidate helpers pass 212 existing
+  tests; owner implementation and regression cases follow.
+
+- **2026-11-03** — The owner verified chunk-size 800 is rejected against the
+  saved 1000 baseline; a subsequent default run still matches the original
+  fingerprint. The profile smoke prototype preserves its baseline on mismatch.
+  Module extraction, automated stored-JSON/digest checks, and production index
+  compatibility enforcement remain pending.
+
+- **2026-11-03** — The owner verified initial profile persistence and matching
+  readback in the smoke database. Combined connection/transaction contexts to
+  satisfy Ruff SIM117; lint/format checks pass. Owner-run mismatch rejection
+  and baseline-preservation verification remain pending.
+
+- **2026-11-03** — Verified all 212 offline tests, including 18 profile cases.
+  Next lesson persists complete profile JSON plus fingerprint in a separate
+  smoke SQLite table, initializes once, and rejects mismatches without updating
+  the baseline. Validate stored JSON against its digest before comparison.
+  This prototype does not certify or initialize an existing vector index.
+
+- **2026-11-03** — The owner verified the extracted IndexProfile smoke step;
+  all 194 existing offline tests pass. Next lesson adds fixed-input JSON/hash
+  checks, dictionary-order independence, sensitivity to eight index conditions,
+  and rejected invalid/extra query or secret fields. Configuration persistence
+  and production skip enforcement remain pending.
+
+- **2026-11-03** — The owner verified chunk-size 1000/800 profile previews
+  produce different fingerprints with the same remaining recorded fields.
+  Next lesson extracts a strict explicit IndexProfile model and fingerprint
+  function, preserving prototype serialization while keeping environment/version
+  collection in entry points. No profile persistence or skip is enabled yet.
+
+- **2026-11-03** — Verified all 194 offline tests, including all content-status
+  branches with unchanged records/counts. Begin index-profile fingerprinting:
+  selected embedding/splitting settings, separator order, explicit pipeline
+  revision, Python and relevant package versions; omit secrets/query-only
+  settings. Requested model identity is not proof of loaded weights. Profile
+  persistence, compatibility enforcement, and vector consistency remain pending.
+
+- **2026-11-03** — The owner verified unchanged-content status against the
+  smoke registry; manual changed/new observations remain unreported. Next
+  lesson extracts the content-status query and adds deterministic tests for
+  all three states plus preserved records/counts. Classification alone does
+  not authorize skipping embedding or prove vector/index compatibility.
+
+- **2026-11-03** — Verified all 191 offline tests, including committed registry
+  success and unchanged missing/old records when the indexing entry point raises.
+  Next lesson previews source/hash-based content classification against the
+  smoke registry in SQLite read-only mode. No production skip is enabled;
+  compatible index configuration and registry/vector consistency are prerequisites.
+
+- **2026-11-03** — The owner verified registry integration with 188 offline
+  tests and lint/format checks passing. Next lesson adds reopened-registry
+  success checks and injected indexing-failure cases for both new sources and
+  previously recorded sources. These cover registry ordering, not rollback of
+  partial Chroma writes or cross-store transaction recovery.
+
+- **2026-11-03** — Verified all 188 offline tests, including registry lookup,
+  close/reopen persistence, source-keyed updates, and distinct sources sharing
+  hashes. Next lesson injects registry connections into ingestion and saves
+  records only after vector upsert returns; CLI/eval own connection lifetimes,
+  and CLI tests must isolate the new storage side effect. A temporary candidate
+  checkout passes all 188 tests; production edits remain owner-entered.
+
+- **2026-11-03** — The owner verified extracted registry helpers through the
+  smoke script; all 184 existing offline tests pass. Next lesson adds isolated
+  tests for absent sources, close/reopen persistence, source-keyed replacement,
+  and independent sources sharing a hash, including a quoted source path.
+
+- **2026-11-03** — Begin registry module extraction from the verified SQLite
+  prototype. Initialization/read/save functions receive a sqlite3 connection;
+  the entry point owns its path and lifetime. Read results reuse FileMetadata.
+  Record writes commit independently; Chroma integration remains pending.
+
+- **2026-11-03** — The owner reports the standalone SQLite registry smoke
+  prototype passes. Pre-commit checks confirm 184 offline tests, repository-wide
+  Ruff lint, and format checks pass. Production registry integration, unchanged
+  file skipping, and changed-file replacement remain pending.
+
+- **2026-11-03** — Verified all 184 offline tests, including reopened-Chroma
+  metadata checks for multiple files/chunks and per-chunk source/hash/text
+  position associations. File metadata support is complete for this scope.
+  Start the registry prototype with standard-library sqlite3, keyed by source;
+  prototype records are separate from production indexing. Skip/replacement,
+  configuration compatibility, and Chroma/registry recovery remain pending.
+
+- **2026-11-03** — Integrated per-file metadata into pipeline.ingest and
+  updated CLI/evaluation preparation/direct tests to supply explicit time.
+  All 183 offline tests pass. Next: regression coverage checking multiple
+  files/chunks, persisted per-file hashes/time, and source text positions via
+  a reopened Chroma instance; unchanged-file skipping remains unimplemented.
+
+- **2026-11-03** — Verified all 183 offline tests, including attachment field
+  preservation through splitting, independent top-level metadata dictionaries,
+  and rejected missing/mismatched sources. Next lesson integrates per-file
+  metadata into pipeline.ingest with an explicit caller-supplied timestamp;
+  CLI, evaluation preparation, and direct pipeline tests must supply it.
+
+- **2026-11-03** — The owner verified extracted attachment on the two-page
+  PDF smoke sample with unchanged 122-chunk output. All 178 existing offline
+  tests pass. Next lesson adds attachment/splitting, copy-isolation, and source
+  identity tests; production ingestion still does not attach file metadata.
+
+- **2026-11-03** — The owner verified the two-page PDF metadata prototype:
+  122 chunks retain page/type, shared file hash/time, and start indices without
+  mutating original Document metadata. Next: extract a copy-based attachment
+  helper preserving Document IDs and rejecting mismatched source identity.
+  Formal ingestion integration remains pending.
+
+- **2026-11-03** — Verified all 178 offline tests, including deterministic
+  FileMetadata builder fields, UTC normalization, timezone rejection, and
+  hash/time independence. Next lesson previews shared file metadata merged
+  with existing page metadata on copied Documents before splitting; no
+  ingestion-pipeline or persistent-index behavior has changed yet.
+
+- **2026-11-03** — The owner verified the FileMetadata builder smoke output
+  and all six existing hash tests after extraction. Next lesson adds fixed-time
+  builder tests for complete field mapping, UTC normalization, rejected naive
+  datetime input, and content hashes independent of ingestion timestamps.
+
+- **2026-11-03** — The owner verified repeated metadata previews retain the
+  same content hash while UTC timestamps differ. Next lesson extracts an
+  immutable FileMetadata record and a builder receiving an explicit aware
+  datetime, normalizing to UTC and rejecting timestamps without a timezone.
+  Metadata propagation and persistence remain pending.
+
+- **2026-11-03** — Verified all 174 offline tests, including six file-hash
+  cases. Next lesson constructs a timezone-aware UTC ISO 8601 timestamp in the
+  metadata smoke script. This is a metadata preview, not a completed ingestion
+  record; pipeline propagation and successful-index persistence remain pending.
+
+- **2026-11-03** — Extracted `metadata.hash_file`; the owner reports passing
+  smoke verification. The 168 existing offline tests pass. Next lesson adds
+  known SHA-256 vectors, repeated/changed/restored content, path-independent
+  identity, binary/newline sensitivity, and missing-file regression tests.
+
+- **2026-11-03** — The owner verified the SHA-256 prototype output and
+  lint/format checks. Additional temporary-file checks confirm repeated bytes
+  yield the same digest, changed bytes differ, and restored bytes restore the
+  digest. Next: extract `metadata.hash_file` before adding timestamp metadata.
+
+- **2026-11-03** — Begin file-level metadata/incremental-indexing lessons
+  with a standalone raw-byte SHA-256 prototype using `hashlib.file_digest`.
+  Source identity remains separate from content identity. Fingerprint equality
+  alone does not validate embedding/chunking/parser configuration compatibility;
+  unchanged-file skipping and changed-file replacement are not implemented yet.
+
+- **2026-11-03** — The owner verified a real-model EPUB answer naming the two
+  Lewis Carroll books in the inspected bibliography, with the correct
+  `childrens-literature.epub` source and `s04.xhtml` section citation. EPUB
+  loading and page/section citation support are complete for this scope.
+  This confirms one end-to-end example, not general EPUB or citation accuracy.
+
+- **2026-11-03** — Verified all 168 offline tests after EPUB registration,
+  including lowercase/uppercase recursive mixed-format loading in spine order.
+  The real sample loads through the public entry point; splitting at 1000/200
+  produces 392 chunks with 392 unique IDs. Real-model EPUB Q&A remains pending.
+
+- **2026-11-03** — Verified all 166 offline tests after adding EPUB section
+  context, structured Citation identity, and CLI display. References retain
+  distinct sections while evaluation still receives raw source paths.
+  EPUB registration/mixed-format discovery is the next lesson.
+
+- **2026-11-03** — Verified section-aware chunk IDs with all 163 offline
+  tests passing. Repeated temporary Chroma upserts retain distinct sections
+  with matching start indices; existing text/PDF ID formats remain unchanged.
+  Next: carry section identity through context, structured references, and CLI.
+
+- **2026-11-03** — Verified all 161 offline tests, including generated EPUB
+  spine order, navigation/empty/out-of-spine exclusion, retained non-linear
+  text/footer notes, section metadata, and missing-file errors. Next: add
+  section-aware chunk identity before enabling EPUB discovery.
+
+- **2026-11-03** — Verified extracted `load_epub` on the real sample with
+  unchanged section/text length/preview. Next lesson uses generated EPUB input
+  with reversed spine order, navigation, empty content, an out-of-spine item,
+  and non-linear text to test the current extraction contract before indexing.
+
+- **2026-11-03** — The owner verified spine-ordered text extraction on
+  `childrens-literature.epub`: one non-empty Document for `s04.xhtml`, 313310
+  characters, with source/type/section metadata. Lint/format checks pass.
+  This establishes sample extraction behavior, not full text fidelity.
+  Module extraction and section-aware indexing/citations remain pending.
+
+- **2026-11-03** — Verified EbookLib 0.21 spine inspection on
+  `childrens-literature.epub`: image-only cover, navigation document, and
+  `s04.xhtml` content, all marked linear. Next prototype skips navigation and
+  text-empty items, preserves other spine text (including non-linear content),
+  and records content-file paths as section identities rather than chapter numbers.
+
+- **2026-11-02** — Start EPUB with an EbookLib spine-inspection prototype.
+  Inspect declared reading order and internal resource identities before text
+  extraction; EPUB content-file boundaries need not match logical chapters.
+  Section-aware chunk IDs and citation rendering remain required before integration.
+
+- **2026-11-02** — The owner verified an HTML end-to-end answer through the
+  CLI: backups are retained for 14 days, matching the controlled sample body,
+  with the correct `sample.html` source path and no inferred page number.
+  This confirms one smoke example, not general webpage extraction accuracy.
+
+- **2026-11-02** — The owner reports passing HTML/HTM registration checks,
+  including mixed-format recursive loading for lowercase/uppercase suffixes
+  and the public-entry smoke script (159 expected tests). Real-model HTML
+  question answering remains pending; cleanup remains a tag-based heuristic.
+
+- **2026-11-02** — Verified HTML cleanup/metadata, bodyless fragments, empty
+  input, empty body with a non-empty title, and missing-file errors. All 155
+  offline tests pass. HTML/HTM registration and mixed-format loading are next.
+
+- **2026-11-02** — Extracted `load_html`; the owner reports the smoke step
+  passed. The 150 existing offline tests still pass. Next lesson adds isolated
+  cleanup/metadata and fragment/empty/error tests before HTML registration.
+
+- **2026-11-02** — The owner verified the controlled UTF-8 HTML prototype:
+  retained heading, English/Chinese paragraphs, and decoded ampersand; excluded
+  navigation, script/style content, and footer. Lint/format checks pass.
+  Module extraction and regression tests remain pending.
+
+- **2026-11-02** — Start HTML ingestion with a standalone Beautiful Soup
+  prototype using the standard-library `html.parser`. First verify explicit
+  script/style/navigation/footer removal and text extraction on controlled
+  UTF-8 input; this heuristic is not general article extraction or rendering.
+
+- **2026-11-02** — The owner verified a real-model DOCX answer through the CLI:
+  `sample.docx` contains 18 chapters of lorem ipsum, matching the extracted
+  introduction, with the correct source path and no inferred page number.
+  This confirms one end-to-end example, not full-document extraction fidelity
+  or general answer/citation accuracy.
+
+- **2026-11-02** — Registered DOCX loading and verified recursive mixed-format
+  discovery for lowercase/uppercase suffixes. The owner reports 150 tests and
+  lint/format checks passing, with unchanged real `sample.docx` smoke output
+  through `load_documents`. Real-model DOCX question answering remains pending.
+
+- **2026-11-02** — Verified DOCX text/metadata and empty-body extraction using
+  minimal ZIP/XML parser inputs, plus missing-file and corrupt-container errors.
+  All 148 offline tests pass. Registration and recursive mixed-format loading
+  remain pending; these tests do not establish general Word-format fidelity.
+
+- **2026-11-02** — Extracted `load_docx`; the owner confirms unchanged text
+  preview and metadata on the real sample after the refactor. Next lesson adds
+  isolated parser/error tests before DOCX discovery is enabled.
+
+- **2026-11-02** — Verified the DOCX standalone prototype with docx2txt 0.9
+  on `sample.docx`: one Document with source/type metadata and a text preview.
+  The owner reports passing lint/format checks. Full-document extraction
+  fidelity is not established by the preview; module extraction/tests follow.
+
+- **2026-11-02** — Start the DOCX lesson with docx2txt for plain-text
+  extraction, returning one Document per file with source/type metadata.
+  This loader will not infer page numbers from extracted text; standalone
+  verification precedes module extraction, tests, and registration.
+
+- **2026-11-02** — The owner verified two real-model PDF answers through the
+  CLI: the 30-minute lab duration cites `lt3-lab1.pdf` page 3, and the GoTravel
+  support challenges cite page 4. Both answers agree with the inspected source
+  text and display the supporting PDF page. This confirms two end-to-end smoke
+  examples, not general PDF extraction, retrieval, or citation accuracy.
+
+- **2026-11-02** — Verified Answer/CLI integration of structured references;
+  source paths remain unchanged for evaluation while CLI displays PDF pages.
+  All 144 offline tests pass. Real-model PDF ingestion, grounded answers, and
+  page-citation inspection remain pending.
+
+- **2026-11-02** — Verified structured Citation mapping with source/page
+  deduplication, first-appearance ordering, plain-text references, and invalid
+  passage-number filtering. All 142 offline tests pass. Answer/CLI integration
+  is next, preserving raw source paths for existing evaluation consumers.
+
+- **2026-11-02** — Verified PDF page numbers in numbered answer context while
+  preserving plain-text context formatting; all 140 offline tests pass.
+  Next: structured source/page citation mapping before Answer/CLI integration;
+  evaluation must continue receiving unformatted source paths.
+
+- **2026-11-02** — Registered PDF loading and verified recursive mixed-format
+  discovery with lowercase/uppercase PDF suffixes. The owner reports 139 tests
+  passing and unchanged 26/25-page real-PDF smoke output through the public
+  loading entry point. Next: page-aware answer context, then citation display
+  that preserves source paths used by evaluation.
+
+- **2026-11-02** — Verified page-aware chunk IDs while preserving existing
+  MD/TXT IDs. All 137 offline tests pass, including repeated real Chroma upserts
+  that retain two pages with the same start index. PDF registration/mixed-format
+  discovery is next; section-aware IDs remain part of EPUB integration.
+
+- **2026-11-02** — Verified all 135 offline tests, including PDF text/metadata
+  mapping, real blank-page preservation, and missing-file errors. Page-aware
+  chunk identity is the next lesson before enabling PDF discovery.
+
+- **2026-11-02** — Extracted `load_pdf` with explicit binary-file lifetime and
+  preserved per-page source/type/1-based page metadata. The owner confirms
+  unchanged smoke output for both real PDFs and passing lint/format checks.
+  PDF test coverage and page-aware indexing remain pending.
+
+- **2026-11-02** — Selected pypdf 6.21.4 for PDF text extraction. The owner
+  ran the standalone prototype on two real PDFs (26 and 25 pages), reporting
+  per-file page counts and extracted text/source/type/1-based page metadata
+  for the first two pages. Full-document extraction quality is not yet assessed.
+  Loader extraction, tests, and page-aware chunk IDs remain pending.
+
+- **2026-11-02** — Verified registry dispatch, uppercase extensions, unsupported
+  extension rejection, and multi-Document flattening; all 132 offline tests pass.
+  Next lesson starts standalone PDF extraction with pypdf before integration.
+
+- **2026-11-02** — Extracted plain-text loading into `loaders/text.py` and
+  extension dispatch into `loaders/__init__.py`, preserving public import paths.
+  The owner reports all 128 existing tests and loader lint/format checks passing.
+  Dispatch and multi-Document regression coverage remain pending.
+
+- **2026-11-02** — Verified the standalone loader registry on the existing
+  Markdown corpus: one Document with source/type metadata and extracted text.
+  Package extraction and dispatch regression tests remain pending.
+
+- **2026-11-02** — Start M3 on `feat/multi-format-loaders`. Begin with a
+  standalone extension-dispatch prototype and a uniform `list[Document]`
+  loader contract before package extraction and format-specific dependencies.
+  Make page-aware chunk identity and citation rendering explicit acceptance
+  tasks; current source/start-index IDs can collide across PDF pages.
 
 - **2026-11-02** — Close M2 after verified model comparison and documentation
   review. README now documents unified/staged evaluation, saved artifacts,
