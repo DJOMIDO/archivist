@@ -11,7 +11,7 @@ Update this file whenever the plan changes, and add an entry to the [Changelog](
 | M1 | Minimal RAG pipeline (MD/TXT) | ✅ | `feat/minimal-rag-pipeline` |
 | M1.5 | Local model runtime evaluation | ✅ | `refactor/openai-compatible-llm-provider` |
 | M2 | Evaluation baseline | ✅ | `feat/eval-baseline` |
-| M3 | Multi-format ingestion | 🟡 | `feat/multi-format-loaders` |
+| M3 | Multi-format ingestion | ✅ | `feat/multi-format-loaders` |
 | M4 | Agentic RAG with LangGraph | ⬜ | `feat/langgraph-agent` |
 | M5 | Retrieval quality | ⬜ | `feat/retrieval-improvements` |
 | M6 | Web UI (Streamlit) | ⬜ | `feat/streamlit-ui` |
@@ -285,7 +285,7 @@ recorded baseline above. Its reviews remain separate from the newer run.
 
 ---
 
-## M3 — Multi-format ingestion 🟡
+## M3 — Multi-format ingestion ✅
 
 **Goal:** ingest all target formats with rich metadata and incremental indexing.
 **Learning focus:** document loaders, metadata design, idempotent pipelines.
@@ -332,7 +332,7 @@ recorded baseline above. Its reviews remain separate from the newer run.
   - [x] Test page/section propagation, Document ID preservation, copy isolation, and source rejection
   - [x] Integrate file metadata into ingestion with an explicit timestamp
   - [x] Add pipeline regression coverage for metadata read through a reopened Chroma instance
-- [ ] Document registry + content-hash dedup; replace chunks of changed files
+- [x] Document registry + content-hash dedup; replace chunks of changed files
   - [x] Verify a standalone SQLite registry prototype keyed by canonical source path
   - [x] Extract connection-injected registry initialization/read/upsert functions
   - [x] Test registry persistence and source-keyed updates
@@ -389,7 +389,7 @@ recorded baseline above. Its reviews remain separate from the newer run.
   - [x] Clean up obsolete IDs after upsert and before saving each source's new manifest
   - [x] Integrate changed-file cleanup and test shrink/empty/failure/retry behavior
   - [x] Commit changed-file replacement and cleanup (303 offline tests)
-- [ ] CLI: `archivist list`, `archivist remove <source>`
+- [x] CLI: `archivist list`, `archivist remove <source>`
   - [x] Prototype sorted registry listing without model/vector-store calls
   - [x] Extract source-sorted `list_records` returning typed file metadata
   - [x] Test empty and sorted read-only registry listing
@@ -404,16 +404,65 @@ recorded baseline above. Its reviews remain separate from the newer run.
   - [x] Extract/test registry removal and vector-first pipeline removal with retry behavior
   - [x] Open existing Chroma without an embedding client and wire offline CLI remove
   - [x] Test maintenance factory without embeddings and missing-store/collection refusal
-  - [ ] Wire/test offline CLI removal and document usage
+  - [x] Wire/test offline CLI removal and document usage
+  - [x] Commit offline source removal (332 offline tests)
 - [x] Include page/section in answer context and displayed citations
   - [x] Preserve EPUB section identity in context, Citation records, and CLI display
   - [x] Include PDF page numbers in numbered answer context
   - [x] Map passage references to unique source/page records in citation order
   - [x] Preserve source paths separately from page-aware citation display
   - [x] Smoke-test real PDF ingestion and verify answer citations against PDF pages
-- [ ] Re-run M2 eval
+- [x] Re-run M2 eval
+
+**M3 final acceptance:**
+
+- [x] Run isolated six-format import/repeat/shrink/remove/re-import smoke
+- [x] Run a fresh local-model M2 evaluation and record provenance/results
+- [x] Complete README/architecture/roadmap closeout and final checks
 
 **Done when:** a mixed-format folder ingests cleanly, re-ingesting is a no-op, and citations show page/section.
+
+**M3 acceptance — 2026-12-23:** 332 offline tests pass, Ruff lint and formatting
+pass for 89 Python files, and all 12 evaluation cases validate. The isolated
+six-format smoke passed with five copied local samples and generated Markdown:
+6 files, 31 loaded Documents, 477 chunks; repeat ingestion skipped all six with
+storage unchanged, Markdown shrink removed obsolete chunks, and HTML removal/
+re-import preserved the original file and skipped other sources. Fake embeddings
+verify ingestion behavior and metadata, not semantic quality.
+
+The fresh real-model run is `20261223T201021323716Z`, grading batch
+`20261223T201150686500Z`. Its saved report matches an offline recomputation;
+all six real-index source manifests match Chroma. Case/corpus and prompt hashes
+match the historical 8-bit M2 run `20261102T104331523050Z`.
+
+| Metric | M3 rerun |
+| --- | --- |
+| Cases / answerable source-recall cases | 12 / 9 |
+| Mean source recall | 100% |
+| Reference-grade coverage | 12/12 |
+| Reference matches | 11/12 (91.7%) |
+| Mean retrieval time | 0.249 s |
+| Mean generation time | 5.482 s |
+
+Candidate/judge: verified `archivist/qwen35-8bit`, safetensors 8-bit; candidate
+temperature 0.2, judge temperature 0, reasoning disabled. Requested chat context/
+parallelism: 8192/1; observed before and after the run: 50432/1. Post-run inspection
+also confirms Qwen3-Embedding-0.6B GGUF Q8_0, loaded context 8192. Single-run
+timings include request overhead and have no controlled warm-up.
+
+`cross-source-002` retrieved both exports and backup sources, but the answer first
+claimed conversation exports include originals, then said they do not. Manual
+inspection confirms the contradiction; reference-v1 correctly rejected it. Keep
+the failure as recorded answer-quality evidence rather than rerunning to select
+a passing result. This single observation does not attribute the score change
+to ingestion. Reference matching is a judge verdict, not an automatic citation-
+accuracy score. Contradictory cross-source generation remains for M4/M5 work.
+
+Known storage limits: text manifests check IDs/text, not embedding values or all
+metadata. Profiles do not detect changed server weights behind the same model
+identifier. SQLite and Chroma are not jointly atomic; operations are retryable
+but may leave partial vector changes on failure. Writers are sequential, with
+no cross-process locking. These limits are documented in README and AGENTS.
 
 ---
 
@@ -452,6 +501,7 @@ recorded baseline above. Its reviews remain separate from the newer run.
 - [ ] MMR retrieval
 - [ ] Hybrid retrieval (BM25 + vectors)
 - [ ] Reranking step
+- [ ] Evaluate contradictory cross-source answers, including the M3 `cross-source-002` failure
 - [ ] Metadata filters (by file type / source)
 - [ ] Record each experiment's eval result here
 
@@ -486,6 +536,49 @@ recorded baseline above. Its reviews remain separate from the newer run.
 ---
 
 ## Changelog
+
+- **2026-12-23** — M3 complete after isolated six-format acceptance and a
+  fresh real-model evaluation. Run `20261223T201021323716Z` has 100% source
+  recall and 11/12 reference matches; the rejected cross-source answer contains
+  a verified contradiction. Saved report recomputation and all six real-index
+  manifests pass. Final checks: 332 tests, Ruff lint/format (89 files), and
+  12-case validation. Updated usage, architecture, retry/integrity limits, and
+  preserved requested/observed model-load provenance. No Git commit was made.
+
+- **2026-12-23** — The owner loaded `archivist/qwen35-8bit` and provided
+  `lms ps --json`: safetensors, quantization 8-bit, selected variant
+  `archivist/qwen35-8bit@8bit`, parallelism 1, actual context 50432 after
+  requesting 8192. Use that explicit alias for candidate and judge in a fresh
+  M2 run; preserve the observed/requested discrepancy. This is setup evidence,
+  not an evaluation result or controlled timing comparison.
+
+- **2026-12-23** — Rechecked LM Studio outside the sandbox: API server runs
+  on port 1234; no models are loaded. Installed aliases explicitly report
+  `archivist/qwen35-8bit` as 8-bit and `archivist/qwen35-4bit` as 4-bit; the
+  unqualified Qwen Hub key currently selects 4-bit. Next load the explicit
+  8-bit alias with requested context 8192/parallelism 1 and inspect the actual
+  load profile before a fresh evaluation. No evaluation run has started.
+
+- **2026-12-23** — The owner verified mixed-format acceptance. The 12-case
+  evaluation dataset validates; configured endpoint is localhost:1234 with
+  Qwen3.5-9B chat, Qwen3 embedding, temperature 0.2, and reasoning disabled.
+  The local API server reports stopped; available/loaded model identities and
+  quantization are not yet reverified. Start the server and inspect models
+  before preparing a fresh real-model M2 run; old artifacts remain untouched.
+
+- **2026-12-22** — Start the sixth remaining commit theme, final acceptance.
+  Candidate isolated smoke uses copies of five local format samples and a
+  generated Markdown file, with deterministic fake embeddings: 6 files,
+  31 loaded Documents, 477 chunks; repeat import skips all six unchanged;
+  Markdown shrink and HTML remove/re-import pass. This is ingestion/metadata
+  acceptance, not semantic retrieval or real-model answer-quality evidence.
+  Owner script entry and a fresh real-model M2 run remain pending.
+
+- **2026-12-22** — Verified remove commit `d801477` from a clean worktree:
+  all 332 offline tests and Ruff lint/format (88 files) pass. Incremental
+  indexing and list/remove requirements are complete. The fifth agreed commit
+  theme is done; mixed-format acceptance, a fresh M2 evaluation, and final
+  documentation remain before marking M3 complete.
 
 - **2026-12-22** — The owner verified successful offline CLI removal cases.
   Added README removal usage, original-file preservation, and retry semantics.

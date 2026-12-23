@@ -137,14 +137,14 @@ archivist/
 │   ├── config.py        # settings (env, paths, model names, chunk params)
 │   ├── loaders/         # extension registry + text/PDF/DOCX/HTML/EPUB loaders
 │   ├── metadata.py      # file fingerprints and shared ingestion metadata (M3)
-│   ├── registry.py      # SQLite file-record initialization, lookup, and updates (M3)
+│   ├── registry.py      # SQLite file records/manifests, atomic saves/deletes (M3)
 │   ├── index_profile.py # explicit index configuration and deterministic fingerprint (M3)
 │   ├── chunk_manifest.py # chunk IDs and text digests for consistency checks (M3)
 │   ├── splitting.py     # text splitters, metadata preservation
-│   ├── indexing.py      # embedding/vector-store factories, stable chunk IDs (registry in M3)
+│   ├── indexing.py      # model/store factories, stable IDs, source-scoped cleanup
 │   ├── retrieval.py     # top-k search with distances (MMR / hybrid in M5)
 │   ├── qa.py            # grounded prompt, chat-model factory, citation → source mapping
-│   ├── pipeline.py      # wires the steps together; shared by CLI and future web UI
+│   ├── pipeline.py      # incremental ingest, grounded ask, vector-first remove
 │   ├── evaluation.py    # snapshots, run validation, reference grading and reports
 │   ├── agent/           # LangGraph state, nodes, graph, prompts (M4)
 │   └── cli.py           # Typer commands: thin layer that reads settings and prints
@@ -165,6 +165,15 @@ Design rules: model/provider details live only in the factory functions (`get_em
 `get_settings()` themselves — CLI and script entry points read settings.
 
 This layout is a proposal; refine it as milestones are implemented and update this section.
+
+Storage ordering: ingestion computes expected manifests from planned chunks,
+upserts vectors, removes obsolete source IDs, then commits each file record and
+manifest together in SQLite. Removal deletes source vectors and verifies they
+are gone before atomically deleting its SQLite records. Chroma and SQLite do
+not share a transaction; failed operations can leave partial vector changes and
+must remain retryable. Writers run sequentially; no cross-process lock exists.
+CLI `list` reads only SQLite. CLI `remove` opens an existing collection without
+an embedding client and never deletes the original file.
 
 ---
 

@@ -7,7 +7,8 @@ grounded in your files and cite their sources.
 Built with [LangChain](https://python.langchain.com/) and [LangGraph](https://langchain-ai.github.io/langgraph/)
 as a learning project.
 
-> **Status:** M2 done — Markdown/TXT RAG with a reproducible evaluation baseline. See [ROADMAP.md](ROADMAP.md).
+> **Status:** M3 done — six-format ingestion, incremental indexing, source citations,
+> and offline document listing/removal. See [ROADMAP.md](ROADMAP.md).
 
 ## Requirements
 
@@ -25,8 +26,9 @@ as a learning project.
 
   Download models with `lms get <hub-name>`, not by copying files: the hub definition is what
   lets `reasoning_effort="none"` turn off "thinking". Without it the chat model is listed under
-  its folder name and every answer takes minutes. The server must be running whenever you use
-  `ingest` or `ask`; models load on first use and unload after an hour idle.
+  its folder name and every answer takes minutes. The server must be running when
+  embedding or answer generation is needed; `list` and `remove` work offline.
+  Models load on first use and unload according to their configured idle TTL.
 
 ## Getting started
 
@@ -46,8 +48,24 @@ uv run archivist config                             # show the effective setting
 uv run archivist list                               # list indexed file records
 ```
 
-Re-ingesting unchanged files does not create duplicates. Settings can be overridden in `.env`
-(see `.env.example`).
+Supported inputs are PDF, Markdown, TXT, DOCX, UTF-8 HTML/HTM, and EPUB. Directory
+ingestion is recursive and skips hidden files/directories. PDF citations include
+page numbers; EPUB citations include internal section filenames. DOCX, HTML, and
+plain text use file-level locations when no page/section is available.
+
+Re-ingesting an unchanged source skips parsing, splitting, embedding, and writes
+only when its saved profile, file hash, and source chunk ID/text manifest agree.
+The file is still read for hashing, and stored chunk text is read for comparison.
+Changed files replace their chunks and remove obsolete IDs, including when a file
+shrinks or becomes empty. Identical contents at different source paths remain
+separate document records. Settings can be overridden in `.env` (see `.env.example`).
+
+Index profiles record embedding identifiers/endpoints, chunking, and relevant
+software versions. Incompatible configurations and nonempty unprofiled indexes
+are rejected; use a separate storage directory or rebuild rather than relabeling
+old vectors. Existing compatible records without chunk manifests are reprocessed.
+Text manifests do not validate embedding values or every metadata field, and a
+model identifier alone cannot establish that the server's weights are unchanged.
 
 `list` reads the persisted document registry without contacting the model server
 or opening Chroma. It displays each source path, a shortened content hash, and
@@ -66,6 +84,9 @@ Missing or unreadable storage is an error, not an empty replacement index.
 If vector deletion fails, registry records remain available for retry. If SQLite
 deletion fails after vectors are gone, rerun the same remove command after
 resolving the storage error. SQLite and Chroma do not share an atomic transaction.
+Ingestion failures can likewise leave partial vector changes; successful sources
+are committed individually. Retry ingestion after fixing the underlying error.
+Run ingestion and removal sequentially; there is no cross-process writer lock.
 
 ## Evaluation
 
@@ -129,6 +150,29 @@ Use the same judge and data when comparing candidates. Source recall measures
 retrieval coverage; reference matching is a model verdict and does not score
 citation accuracy. Single-run timings without controlled warm-up are descriptive.
 The verified comparison and its limitations are recorded in [ROADMAP.md](ROADMAP.md).
+
+The M3 acceptance rerun on 2026-12-23 completed all 12 cases with 100% mean source
+recall across the nine answerable cases and 11/12 reference matches (91.7%).
+`cross-source-002` retrieved both required sources but contradicted itself about
+whether conversation exports contain original files. The judge correctly rejected
+that answer. This remains a known answer-quality limitation; the single run does
+not establish that ingestion changes caused the difference from the M2 score.
+Run `20261223T201021323716Z` and grading batch `20261223T201150686500Z` are preserved
+locally under `storage/eval-runs/`; the saved report matches offline recomputation.
+
+For isolated ingestion acceptance, the local sample-based command is:
+
+```bash
+uv run python scripts/mixed_formats_smoke.py
+```
+
+It copies `data/hash_sample.txt`, `data/lt3-lab1.pdf`, `data/sample.docx`,
+`data/sample.html`, and `data/childrens-literature.epub` into a temporary directory,
+generates Markdown there, and uses fake embeddings to verify six-format metadata,
+unchanged skips, shrink cleanup, removal, and re-import. These local samples are
+Git-ignored and must be supplied separately on another machine. The smoke does
+not measure semantic retrieval or answer quality; the automated tests below do
+not require these samples.
 
 ## Development
 
