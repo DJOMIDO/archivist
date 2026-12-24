@@ -2,12 +2,17 @@ from unittest.mock import Mock
 
 import pytest
 from langchain_core.documents import Document
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.runnables import Runnable
 from langchain_core.vectorstores import VectorStore
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
-from archivist.agent.nodes import collect_results
+from archivist.agent.nodes import (
+    DECISION_SYSTEM_PROMPT,
+    collect_results,
+    create_decision_node,
+)
 from archivist.agent.state import AgentState
 from archivist.agent.tools import create_retriever_tool
 
@@ -145,3 +150,105 @@ def test_tool_graph_applies_retrieved_update(has_results):
     assert result["messages"][-1].artifact == expected
     assert result["messages"][-1].tool_call_id == "search-1"
     store.similarity_search_with_score.assert_called_once_with("new topic", k=2)
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        AIMessage(content="Hello!"),
+        AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": "search_documents",
+                    "args": {"query": "indexing"},
+                    "id": "search-1",
+                    "type": "tool_call",
+                }
+            ],
+        ),
+    ],
+    ids=["direct-reply", "tool-request"],
+)
+def test_decision_node_passes_history_and_returns_only_new_message(response):
+    model = Mock(spec=Runnable)
+    model.invoke.return_value = response
+    decide = create_decision_node(model)
+
+    history = [
+        HumanMessage(content="Hello"),
+        AIMessage(content="How can I help?"),
+        HumanMessage(content="What do my notes say about indexing?"),
+    ]
+    before = list(history)
+    state: AgentState = {
+        "question": "What do my notes say about indexing?",
+        "messages": history,
+    }
+
+    update = decide(state)
+
+    model.invoke.assert_called_once()
+    sent = model.invoke.call_args.args[0]
+    assert isinstance(sent[0], SystemMessage)
+    assert sent[0].content == DECISION_SYSTEM_PROMPT
+    assert sent[1:] == before
+    assert update == {"messages": [response]}
+    assert state["messages"] == before
+
+
+@pytest.mark.parametrize(
+    ("response", "error_type", "match"),
+    [
+        (
+            HumanMessage(content="Unexpected"),
+            TypeError,
+            "Expected an AIMessage",
+        ),
+        (
+            AIMessage(
+                content="",
+                invalid_tool_calls=[
+                    {
+                        "name": "search_documents",
+                        "args": "{",
+                        "id": "search-1",
+                        "error": "Invalid JSON",
+                        "type": "invalid_tool_call",
+                    }
+                ],
+            ),
+            ValueError,
+            "invalid tool calls",
+        ),
+    ],
+    ids=["non-ai-message", "invalid-tool-call"],
+)
+def test_decision_node_rejects_invalid_responses(response, error_type, match):
+    model = Mock(spec=Runnable)
+    model.invoke.return_value = response
+    decide = create_decision_node(model)
+    state: AgentState = {
+        "question": "Hello",
+        "messages": [HumanMessage(content="Hello")],
+    }
+
+    with pytest.raises(error_type, match=match):
+        decide(state)
+
+    model.invoke.assert_called_once()
+
+
+def test_decision_node_propagates_model_errors():
+    model = Mock(spec=Runnable)
+    model.invoke.side_effect = RuntimeError("Model unavailable")
+    decide = create_decision_node(model)
+    state: AgentState = {
+        "question": "Hello",
+        "messages": [HumanMessage(content="Hello")],
+    }
+
+    with pytest.raises(RuntimeError, match="Model unavailable"):
+        decide(state)
+
+    model.invoke.assert_called_once()

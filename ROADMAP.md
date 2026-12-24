@@ -485,7 +485,7 @@ no cross-process locking. These limits are documented in README and AGENTS.
   - [x] Verify a standalone retrieved-results field can replace old results with an empty list
   - [x] Add retrieved document/distance pairs to `AgentState` with replacement semantics
   - [x] Test retrieved-result replacement, empty clearing, and metadata/distance preservation
-- [ ] Retriever as a tool; agent decides whether to retrieve
+- [x] Retriever as a tool; agent decides whether to retrieve
   - [x] Verify a standalone `@tool` input schema and direct invocation with demo output
   - [x] Verify tool-call content/artifact output preserves document metadata and distances
   - [x] Connect the tool to dependency-injected retrieval and preserve structured results
@@ -500,7 +500,15 @@ no cross-process locking. These limits are documented in README and AGENTS.
       - [x] Verify latest-batch order/history isolation and input preservation (1 targeted test)
       - [x] Verify empty results and rejection of missing or invalid tool-result messages
       - [x] Verify tool execution and collection together in an offline compiled graph
-  - [ ] Let the model select retrieval through tool binding and conditional routing
+  - [x] Let the model select retrieval through tool binding and conditional routing
+    - [x] Verify standalone local-model tool selection for a greeting and a document question
+    - [x] Extract a dependency-injected decision node that returns an AI message update
+    - [x] Test decision-node history/prompt forwarding, partial updates, and failure handling offline
+      - [x] Verify prompt/history forwarding and one-message updates for direct replies and tool requests
+      - [x] Verify non-AI/invalid-tool-call rejection and model-error propagation
+    - [x] Verify conditional routing from model decisions to tools or END in a standalone graph
+    - [x] Extract the graph builder into `agent/graph.py` with explicit dependencies
+    - [x] Test graph routing, no-search behavior, and retrieval state updates offline
 - [ ] Document relevance grading node
 - [ ] Query rewrite node + loop with a retry limit
 - [ ] Answer generation node with citations
@@ -564,6 +572,63 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2026-12-25** — Complete the model-decision and conditional-routing
+  checkpoint. Final checks pass with 356 offline tests, Ruff lint, and formatting
+  for 105 Python files. The owner verified greeting/document-question paths
+  against the local model; offline cases cover decision history/updates/failures
+  and both graph routes, including bypassing the store for direct replies.
+  `build_agent_graph` takes explicit model/tool dependencies and currently ends
+  after collection. Retriever-tool selection is complete; relevance grading,
+  bounded rewrites, grounded generation, and persistent chat remain pending.
+
+- **2026-12-25** — The owner verified both real-model paths through the
+  imported graph factory with unchanged behavior. Begin offline graph-factory
+  tests using scripted decision responses: direct replies must bypass the store,
+  while search requests must execute once and update retrieval state. User
+  routing-test verification is pending.
+
+- **2026-12-25** — The owner verified both real-model graph paths: greetings
+  end with human/AI messages and zero retrieved passages; the document question
+  executes the search tool, collects one passage, and ends with a tool message.
+  Next extract `build_agent_graph` into `agent/graph.py`, taking an already
+  tool-bound decision model and a search tool. Grounded generation remains
+  pending; user graph-factory verification and routing tests are next.
+
+- **2026-12-25** — The owner verified fourteen targeted node cases,
+  including rejection of non-AI responses/invalid tool calls and propagation
+  of model failures. Next combine the decision node, `tools_condition`, tool
+  execution, and collection in a standalone routing graph. Assistant offline
+  checks cover direct-reply and search branches using scripted model responses;
+  user real-model graph verification is pending. The graph stops after collection
+  until relevance grading and grounded generation are added.
+
+- **2026-12-25** — The owner verified eleven targeted node cases, including
+  two decision-node cases for direct replies and tool requests. Prompt/history
+  forwarding, one-message updates, and input-history preservation pass. Next
+  cover non-AI responses, invalid tool calls, and model-request failures.
+
+- **2026-12-25** — The owner verified the extracted decision node against
+  the local model: the greeting returns a direct AI reply, while the document
+  question produces a search call. Begin offline cases for prompt/history
+  forwarding, one-message updates, and preservation of input history for both
+  direct replies and tool requests. User test verification is pending.
+
+- **2026-12-25** — The owner verified local-model automatic tool selection:
+  a greeting receives a direct reply with no calls, while the document question
+  requests `search_documents` with a query argument. Next extract the decision
+  call into a node receiving an already tool-bound runnable, preserving message
+  history and rejecting non-AI responses or invalid tool calls. User node-smoke
+  verification and conditional routing remain pending.
+
+- **2026-12-25** — Verified checkpoint commit `3284c4f` and a clean tracked
+  M4 branch before this roadmap update. The local model API is reachable.
+  Assistant verification of an automatic tool-binding prototype produced no
+  call for a greeting and a `search_documents` call for a document question;
+  the mock store was not invoked. Requested model: configured
+  `qwen/qwen3.5-9b`, temperature 0, reasoning effort none, 256 output-token cap.
+  Loaded quantization was not independently verified; this is a functionality
+  smoke, not a model comparison. User script verification and routing are pending.
 
 - **2026-12-25** — Complete the graph tool-execution checkpoint. The owner
   verified nine targeted node/integration cases; final checks pass with 349
