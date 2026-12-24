@@ -1,3 +1,5 @@
+import pytest
+from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.graph import END, START, StateGraph
 
@@ -54,3 +56,35 @@ def test_agent_state_updates_message_with_same_id():
         ("user-1", "Hello"),
         ("reply-1", "Revised reply."),
     ]
+
+
+@pytest.mark.parametrize("has_results", [True, False], ids=["replace", "clear"])
+def test_agent_state_replaces_retrieved_results(has_results):
+    old_chunk = Document(page_content="Old passage.", metadata={"source": "old.md"})
+    new_chunk = Document(
+        page_content="New passage.",
+        metadata={"source": "new.pdf", "page": 2},
+    )
+    expected = [(new_chunk, 0.1)] if has_results else []
+
+    def retrieve_stub(state: AgentState) -> dict[str, list[tuple[Document, float]]]:
+        return {"retrieved": expected}
+
+    builder = StateGraph(AgentState)
+    builder.add_node("retrieve", retrieve_stub)
+    builder.add_edge(START, "retrieve")
+    builder.add_edge("retrieve", END)
+    graph = builder.compile()
+
+    result = graph.invoke(
+        {
+            "question": "What changed?",
+            "query": "changed",
+            "messages": [],
+            "retrieved": [(old_chunk, 0.8)],
+        }
+    )
+
+    assert result["retrieved"] == expected
+    assert result["question"] == "What changed?"
+    assert result["query"] == "changed"

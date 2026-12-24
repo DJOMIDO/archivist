@@ -2,11 +2,13 @@
 
 from typing import NotRequired
 
+from langchain_core.documents import Document
 from langgraph.graph import MessagesState
 
 
 class AgentState(MessagesState):
-    """Track conversation messages, the original question, and retrieval query."""
+    """Track messages, the original question, query, and retrieved passages."""
 
     question: str
     query: NotRequired[str]
+    retrieved: NotRequired[list[tuple[Document, float]]]

@@ -471,7 +471,7 @@ no cross-process locking. These limits are documented in README and AGENTS.
 **Goal:** replace the linear chain with a LangGraph agent and support multi-turn chat.
 **Learning focus:** state, nodes, edges, conditional routing, tools, checkpointers / memory.
 
-- [ ] Define graph state (messages, retrieved docs, etc.)
+- [x] Define graph state (messages, retrieved docs, etc.)
   - [x] Add LangGraph dependency (resolved version 1.3.6); verify graph imports
   - [x] Verify a standalone single-node graph with a typed state update
   - [x] Verify an empty node update preserves the input question
@@ -482,6 +482,9 @@ no cross-process locking. These limits are documented in README and AGENTS.
   - [x] Add offline state behavior tests for message append/update and field preservation
     - [x] Verify message append preserves question/query fields (1 targeted test)
     - [x] Verify a same-ID message replaces the existing message in place
+  - [x] Verify a standalone retrieved-results field can replace old results with an empty list
+  - [x] Add retrieved document/distance pairs to `AgentState` with replacement semantics
+  - [x] Test retrieved-result replacement, empty clearing, and metadata/distance preservation
 - [ ] Retriever as a tool; agent decides whether to retrieve
 - [ ] Document relevance grading node
 - [ ] Query rewrite node + loop with a retry limit
@@ -546,6 +549,29 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2026-12-23** — Complete the retrieved-state lesson. The owner verified
+  all four targeted state cases; final checks pass with 336 offline tests,
+  Ruff lint, and formatting for 95 Python files. Retrieved document/distance
+  pairs replace prior results, including explicit empty results, while document
+  metadata and question/query fields are preserved. The initial graph-state
+  task is complete; next introduce the retriever as a tool.
+
+- **2026-12-23** — The owner verified the retrieved-results smoke using the
+  project's optional `AgentState.retrieved` field: an explicit empty update
+  clears the seeded results. Next add two parameterized offline cases for
+  non-empty replacement and empty clearing, including document metadata and
+  distance preservation; user test verification is pending.
+
+- **2026-12-23** — The owner verified that an explicit empty retrieved-results
+  update clears the seeded document/distance pair in the standalone graph.
+  Next move the optional retrieved-results field into `AgentState`, preserving
+  default replacement semantics; project integration verification is pending.
+
+- **2026-12-23** — Verified state checkpoint commit `370ac00` on
+  `feat/langgraph-agent` with a clean worktree. Next lesson covers replacement
+  semantics for retrieved document/distance pairs, including clearing stale
+  results after an empty retrieval, before integrating the retriever tool.
 
 - **2026-12-23** — Complete the initial M4 state lesson: the owner verified
   same-ID message replacement, and final checks pass (334 offline tests,
