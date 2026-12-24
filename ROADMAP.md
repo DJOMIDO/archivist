@@ -492,7 +492,14 @@ no cross-process locking. These limits are documented in README and AGENTS.
   - [x] Test retrieval-tool schema, filtering, content/artifacts, empty results, and errors offline
     - [x] Verify query-only schema, filtering, artifacts, and call identity (1 targeted test)
     - [x] Verify empty/all-filtered results and propagation of store failures
-  - [ ] Execute selected tool calls in the graph and copy retrieval artifacts into state
+  - [x] Execute selected tool calls in the graph and copy retrieval artifacts into state
+    - [x] Verify `ToolNode` in a standalone graph using a handcrafted AI tool call
+    - [x] Verify a collector copies the single search result artifact into `retrieved`
+    - [x] Extract batch-aware `collect_results` into `agent/nodes.py`
+    - [x] Test batch ordering/history isolation, empty results, rejected inputs, and graph integration
+      - [x] Verify latest-batch order/history isolation and input preservation (1 targeted test)
+      - [x] Verify empty results and rejection of missing or invalid tool-result messages
+      - [x] Verify tool execution and collection together in an offline compiled graph
   - [ ] Let the model select retrieval through tool binding and conditional routing
 - [ ] Document relevance grading node
 - [ ] Query rewrite node + loop with a retry limit
@@ -557,6 +564,49 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2026-12-25** — Complete the graph tool-execution checkpoint. The owner
+  verified nine targeted node/integration cases; final checks pass with 349
+  offline tests, Ruff lint, and formatting for 101 Python files. `ToolNode`
+  executes the handcrafted search call and `collect_results` copies the latest
+  tool-result batch into state, including empty-result clearing. Model selection,
+  conditional routing, and the complete agent graph remain pending.
+
+- **2026-12-25** — The owner verified all seven collector unit cases,
+  including explicit empty updates and rejected missing, wrong-tool, failed,
+  or non-list artifacts. Next verify actual `ToolNode` execution and collector
+  state updates together in a compiled offline graph for non-empty and empty
+  retrieval results; user integration-test verification is pending.
+
+- **2026-12-24** — The owner verified the first collector unit test
+  (1 passed), covering latest-batch ordering, historical-result exclusion,
+  metadata/distances, and input preservation. Next add empty-result and rejected-
+  input cases before compiled-graph integration coverage.
+
+- **2026-12-24** — The owner verified the standalone graph using the
+  imported `agent.nodes.collect_results` implementation with unchanged output.
+  Begin collector tests with latest-batch ordering, historical-result exclusion,
+  metadata/distance preservation, and returning updates without input mutation;
+  user verification is pending.
+
+- **2026-12-24** — The owner verified the standalone collector copies a
+  search artifact into `retrieved` while preserving the AI/tool message history.
+  Next extract the collector into `agent/nodes.py`, collecting the latest
+  consecutive tool-result batch in order and rejecting missing, failed, or
+  malformed search artifacts. User integration verification and tests are pending.
+
+- **2026-12-24** — The owner verified the standalone `ToolNode` graph:
+  a handcrafted AI search call produces a matching tool message with context
+  and document/distance artifacts. Next add a collector for this single-call
+  smoke, copying its artifact into `retrieved` without adding messages.
+  Production handling of tool-call batches and offline node tests remain pending.
+
+- **2026-12-24** — Verified retriever-tool checkpoint commit `79a9eb6` and
+  a clean worktree on the tracked M4 branch. Next lesson runs `ToolNode` inside
+  a compiled standalone graph with a handcrafted AI tool call and a mock store.
+  Local verification shows direct `ToolNode.invoke` requires graph runtime
+  context in the installed version, so the smoke supplies it through the graph.
+  User verification, artifact-to-state updates, and model selection are pending.
 
 - **2026-12-24** — Complete the retriever-tool wrapper checkpoint. The owner
   verified all four targeted tool cases; final checks pass with 340 offline

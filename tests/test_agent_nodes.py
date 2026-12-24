@@ -1,0 +1,147 @@
+from unittest.mock import Mock
+
+import pytest
+from langchain_core.documents import Document
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.vectorstores import VectorStore
+from langgraph.graph import END, START, StateGraph
+from langgraph.prebuilt import ToolNode
+
+from archivist.agent.nodes import collect_results
+from archivist.agent.state import AgentState
+from archivist.agent.tools import create_retriever_tool
+
+
+def test_collect_results_uses_only_latest_batch_in_order():
+    old = Document(page_content="Old.", metadata={"source": "old.md"})
+    first = Document(
+        page_content="First.",
+        metadata={"source": "first.pdf", "page": 2},
+    )
+    second = Document(
+        page_content="Second.",
+        metadata={"source": "second.epub", "section": "chapter.xhtml"},
+    )
+
+    def tool_result(call_id, results):
+        return ToolMessage(
+            content="Search output.",
+            name="search_documents",
+            tool_call_id=call_id,
+            artifact=results,
+        )
+
+    state: AgentState = {
+        "question": "New question",
+        "retrieved": [(old, 0.8)],
+        "messages": [
+            tool_result("old-search", [(old, 0.8)]),
+            AIMessage(content=""),
+            tool_result("search-1", [(first, 0.2)]),
+            tool_result("search-2", [(second, 0.3)]),
+        ],
+    }
+
+    update = collect_results(state)
+
+    assert update == {"retrieved": [(first, 0.2), (second, 0.3)]}
+    assert state["retrieved"] == [(old, 0.8)]
+    assert len(state["messages"]) == 4
+
+
+def test_collect_results_returns_empty_update_for_empty_search():
+    old = Document(page_content="Old.", metadata={"source": "old.md"})
+    state: AgentState = {
+        "question": "Missing topic",
+        "retrieved": [(old, 0.8)],
+        "messages": [
+            ToolMessage(
+                content="No relevant passages found.",
+                name="search_documents",
+                tool_call_id="search-empty",
+                artifact=[],
+            )
+        ],
+    }
+
+    assert collect_results(state) == {"retrieved": []}
+
+
+@pytest.mark.parametrize("messages", [[], [AIMessage(content="Hello")]])
+def test_collect_results_rejects_missing_tool_messages(messages):
+    state: AgentState = {"question": "Hello", "messages": messages}
+
+    with pytest.raises(ValueError, match="Expected search_documents tool results"):
+        collect_results(state)
+
+
+@pytest.mark.parametrize(
+    ("name", "status", "artifact"),
+    [
+        ("other_tool", "success", []),
+        ("search_documents", "error", []),
+        ("search_documents", "success", None),
+    ],
+)
+def test_collect_results_rejects_invalid_tool_results(name, status, artifact):
+    message = ToolMessage(
+        content="Tool output.",
+        name=name,
+        status=status,
+        tool_call_id="search-1",
+        artifact=artifact,
+    )
+    state: AgentState = {"question": "Hello", "messages": [message]}
+
+    with pytest.raises(
+        ValueError,
+        match="Expected successful search_documents artifacts",
+    ):
+        collect_results(state)
+
+
+@pytest.mark.parametrize("has_results", [True, False], ids=["replace", "clear"])
+def test_tool_graph_applies_retrieved_update(has_results):
+    old = Document(page_content="Old.", metadata={"source": "old.md"})
+    new = Document(
+        page_content="New.",
+        metadata={"source": "new.pdf", "page": 2},
+    )
+    expected = [(new, 0.2)] if has_results else []
+    store = Mock(spec=VectorStore)
+    store.similarity_search_with_score.return_value = expected
+    search = create_retriever_tool(store, k=2)
+
+    builder = StateGraph(AgentState)
+    builder.add_node("tools", ToolNode([search], handle_tool_errors=False))
+    builder.add_node("collect_results", collect_results)
+    builder.add_edge(START, "tools")
+    builder.add_edge("tools", "collect_results")
+    builder.add_edge("collect_results", END)
+    graph = builder.compile()
+
+    request = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "search_documents",
+                "args": {"query": "new topic"},
+                "id": "search-1",
+                "type": "tool_call",
+            }
+        ],
+    )
+    result = graph.invoke(
+        {
+            "question": "New question",
+            "messages": [HumanMessage(content="New question"), request],
+            "retrieved": [(old, 0.8)],
+        }
+    )
+
+    assert result["retrieved"] == expected
+    assert result["question"] == "New question"
+    assert [message.type for message in result["messages"]] == ["human", "ai", "tool"]
+    assert result["messages"][-1].artifact == expected
+    assert result["messages"][-1].tool_call_id == "search-1"
+    store.similarity_search_with_score.assert_called_once_with("new topic", k=2)
