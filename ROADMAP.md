@@ -486,6 +486,14 @@ no cross-process locking. These limits are documented in README and AGENTS.
   - [x] Add retrieved document/distance pairs to `AgentState` with replacement semantics
   - [x] Test retrieved-result replacement, empty clearing, and metadata/distance preservation
 - [ ] Retriever as a tool; agent decides whether to retrieve
+  - [x] Verify a standalone `@tool` input schema and direct invocation with demo output
+  - [x] Verify tool-call content/artifact output preserves document metadata and distances
+  - [x] Connect the tool to dependency-injected retrieval and preserve structured results
+  - [x] Test retrieval-tool schema, filtering, content/artifacts, empty results, and errors offline
+    - [x] Verify query-only schema, filtering, artifacts, and call identity (1 targeted test)
+    - [x] Verify empty/all-filtered results and propagation of store failures
+  - [ ] Execute selected tool calls in the graph and copy retrieval artifacts into state
+  - [ ] Let the model select retrieval through tool binding and conditional routing
 - [ ] Document relevance grading node
 - [ ] Query rewrite node + loop with a retry limit
 - [ ] Answer generation node with citations
@@ -549,6 +557,42 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2026-12-24** — Complete the retriever-tool wrapper checkpoint. The owner
+  verified all four targeted tool cases; final checks pass with 340 offline
+  tests, Ruff lint, and formatting for 98 Python files. The dependency-injected
+  tool preserves formatted content and structured artifacts, handles empty and
+  all-filtered results, and propagates store failures. Graph tool execution,
+  artifact-to-state updates, and model-driven routing remain pending.
+
+- **2026-12-24** — The owner verified the first retriever-tool test
+  (1 passed), covering query/k delegation, query-only schema, distance filtering,
+  formatted context, artifacts, and tool-call identity. Next cover empty and
+  all-filtered results plus store-error propagation without a false no-results
+  response.
+
+- **2026-12-24** — The owner verified `create_retriever_tool` through the
+  offline smoke: it delegates to existing retrieval, passes query/k once to
+  the mock store, and returns formatted context plus structured artifacts.
+  Begin tool tests with distance filtering, query-only schema, and preserved
+  metadata/distances/call identity; user verification is pending.
+
+- **2026-12-24** — The owner verified formatted context, document/distance
+  artifacts, and the matching tool-call ID in the standalone tool smoke.
+  Next extract `create_retriever_tool` into `agent/tools.py`, delegating to
+  existing retrieval with explicitly supplied store/k/distance settings and
+  an empty-result message; verify offline with a mock vector store.
+
+- **2026-12-24** — The owner verified the standalone search tool's name,
+  string query schema, and direct invocation with fixed demo output. Next
+  return formatted context plus document/distance artifacts through a simulated
+  tool call; real retrieval and graph-state updates remain pending.
+
+- **2026-12-24** — Begin the retriever-tool lesson after the graph-state
+  checkpoints. The local branch tracks `origin/feat/langgraph-agent` with a
+  clean worktree before this roadmap update. Next verify a standalone tool's
+  name, input schema, and direct invocation with fixed demo output; real
+  retrieval, structured artifacts, and model-selected calls remain pending.
 
 - **2026-12-23** — Complete the retrieved-state lesson. The owner verified
   all four targeted state cases; final checks pass with 336 offline tests,
