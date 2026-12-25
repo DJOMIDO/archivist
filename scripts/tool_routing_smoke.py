@@ -5,6 +5,7 @@ from langchain_core.messages import HumanMessage
 from langchain_core.tracers.langchain import wait_for_all_tracers
 from langchain_core.vectorstores import VectorStore
 
+from archivist.agent.grading import RelevanceGrade
 from archivist.agent.graph import build_agent_graph
 from archivist.agent.tools import create_retriever_tool
 from archivist.config import Settings
@@ -32,7 +33,12 @@ llm = get_chat_model(
 )
 model = llm.bind_tools([search], tool_choice="auto").bind(max_tokens=256)
 
-graph = build_agent_graph(model, search)
+grader = llm.with_structured_output(
+    RelevanceGrade,
+    method="json_schema",
+    strict=True,
+).bind(max_tokens=256)
+graph = build_agent_graph(model, search, grader)
 
 try:
     for question in (

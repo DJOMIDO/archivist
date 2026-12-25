@@ -509,7 +509,21 @@ no cross-process locking. These limits are documented in README and AGENTS.
     - [x] Verify conditional routing from model decisions to tools or END in a standalone graph
     - [x] Extract the graph builder into `agent/graph.py` with explicit dependencies
     - [x] Test graph routing, no-search behavior, and retrieval state updates offline
-- [ ] Document relevance grading node
+- [x] Document relevance grading node
+  - [x] Verify standalone structured relevance judgments for useful and unrelated passages
+  - [x] Extract relevance schema/prompt and dependency-injected grading
+  - [x] Test relevance payload/verdict handling, strict output validation, and error propagation offline
+    - [x] Verify both verdicts, prompt placement, and exact JSON question/passage payloads (2 targeted tests)
+    - [x] Verify invalid output rejection and propagation of grader failures
+  - [x] Verify standalone relevance filtering preserves original documents/metadata/distances
+  - [x] Filter retrieved passages in a node while preserving metadata/distances and explicit empty results
+  - [x] Test grading-node verdict combinations, empty inputs, and failure preservation offline
+    - [x] Verify all/partial/no relevant results, question payloads, and original document/distance preservation
+    - [x] Verify empty-input no-call behavior and input preservation on early/partial grading failure
+  - [x] Add offline grading/node tests and integrate grading into the graph
+    - [x] Route collection through the required relevance grader and preserve both decision branches
+    - [x] Verify mixed/all-rejected/empty search results replace old retrieval state in graph tests
+  - [x] Verify the integrated decision/retrieval/grading graph against the local model
 - [ ] Query rewrite node + loop with a retry limit
 - [ ] Answer generation node with citations
 - [ ] Multi-turn memory via checkpointer (thread id per session)
@@ -572,6 +586,85 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2026-12-25** — Complete the relevance-grading checkpoint. The owner
+  verified the integrated real-model graph: the greeting bypasses retrieval
+  and grading, while the document question retrieves one passage and retains
+  it after grading. The prior final checks pass with 372 offline tests and
+  Ruff lint/format (109 files). Two standalone real-model relevance examples
+  and offline filtering cases verify this functionality, not general judge
+  accuracy. The graph currently ends after grading; bounded query rewrites,
+  grounded generation, and persistent chat remain pending.
+
+- **2026-12-25** — The owner verified all five targeted graph cases after
+  relevance integration. Full checks pass with 372 offline tests, Ruff lint, and
+  formatting for 109 Python files. Mixed/all-rejected/empty retrieval cases
+  replace old state and preserve raw tool artifacts. The integrated graph's
+  final real-model smoke remains pending before relevance-node closeout.
+
+- **2026-12-25** — The owner verified both existing graph routes with the
+  required grader dependency: search invokes grading and direct replies bypass
+  it. Next add compiled-graph cases for mixed/all-rejected/empty search results,
+  clearing seeded old retrieval state while preserving raw tool artifacts and
+  the message history. User integration-test verification is pending.
+
+- **2026-12-25** — The owner verified twenty targeted node cases, including
+  empty-input no-call behavior and failure before/after a successful verdict
+  without partial input mutation. Next require a relevance grader in the graph
+  factory, route collection through grading, and update its script/test callers.
+  Assistant offline checks cover direct replies, kept passages, and rejected
+  passages; user graph-integration verification is pending.
+
+- **2026-12-25** — The owner verified seventeen targeted node cases,
+  including all/partial/no relevant results, original question payloads despite
+  a different retrieval query, metadata/distances, original Document identity,
+  and input preservation. Next test empty-input no-call behavior and grading
+  failure before or after a completed verdict without partial input mutation.
+
+- **2026-12-25** — The owner verified the filtering smoke through the
+  imported `create_grading_node`, preserving one of two original passages and
+  its source/page/distance. Begin node tests for all/partial/no relevant results,
+  original-question grading despite a different retrieval query, input
+  preservation, and document metadata/distances. User test verification is pending.
+
+- **2026-12-25** — The owner verified the standalone filtering loop:
+  two original passages yield one kept passage with its original source/page
+  metadata and distance. Next extract `create_grading_node` into `agent/nodes.py`,
+  receiving a structured grader and returning a filtered retrieved-state update,
+  including explicit empty results. User node verification is pending.
+
+- **2026-12-25** — The owner verified all seven offline relevance-function
+  cases, including strict output rejection and grader-error propagation. Next
+  demonstrate passage filtering in a standalone offline loop with scripted
+  grader verdicts, preserving the original Document objects and distances,
+  before extracting the grading node. User filtering verification is pending.
+
+- **2026-12-25** — The owner verified both initial offline relevance cases
+  (2 passed), covering true/false verdicts, prompt placement, a single grader
+  invocation, and exact Unicode question/passage payloads. Next test rejected
+  string booleans, empty/missing reasons, extra fields, and grader failures.
+
+- **2026-12-25** — The owner verified the real-model relevance smoke through
+  `agent.grading.grade_relevance`, preserving the true/false judgments and reasons.
+  Begin offline tests for exact question/passage payloads, prompt placement,
+  one grader invocation, and preservation of both verdict values. User test
+  verification and validation/failure cases are pending.
+
+- **2026-12-25** — The owner verified the standalone real-model relevance
+  smoke: the unchanged-file passage receives true and the HTML-cleanup passage
+  false, with reasons tied to the question. An initial load failure was traced
+  to the disconnected external model SSD; reconnecting restored the smoke
+  without code changes. Next extract `RelevanceGrade`, the prompt, and
+  `grade_relevance` into `agent/grading.py`, receiving an already structured
+  grader and validating its response. User module verification is pending.
+
+- **2026-12-25** — Verified routing checkpoint commit `f9db2f9` and a clean
+  tracked M4 branch before this roadmap update. Begin relevance grading with a
+  standalone strict boolean/reason schema and two synthetic passages. Reuse
+  the existing JSON-schema structured-output approach; schema validation and
+  wrapper construction pass offline. User real-model judgment verification is
+  pending. Relevance means useful evidence for at least part of the question,
+  not proof of answer completeness or consistency.
 
 - **2026-12-25** — Complete the model-decision and conditional-routing
   checkpoint. Final checks pass with 356 offline tests, Ruff lint, and formatting

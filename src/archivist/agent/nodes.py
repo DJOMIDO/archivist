@@ -6,6 +6,7 @@ from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 
+from archivist.agent.grading import grade_relevance
 from archivist.agent.state import AgentState
 
 DECISION_SYSTEM_PROMPT = (
@@ -55,3 +56,19 @@ def collect_results(state: AgentState) -> dict[str, list[tuple[Document, float]]
         retrieved.extend(message.artifact)
 
     return {"retrieved": retrieved}
+
+
+def create_grading_node(
+    grader: Runnable,
+) -> Callable[[AgentState], dict[str, list[tuple[Document, float]]]]:
+    """Build a node that keeps only passages judged relevant to the question."""
+
+    def grade_documents(state: AgentState) -> dict[str, list[tuple[Document, float]]]:
+        kept: list[tuple[Document, float]] = []
+        for chunk, distance in state["retrieved"]:
+            grade = grade_relevance(state["question"], chunk.page_content, grader)
+            if grade.relevant:
+                kept.append((chunk, distance))
+        return {"retrieved": kept}
+
+    return grade_documents

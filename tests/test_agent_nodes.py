@@ -1,3 +1,4 @@
+import json
 from unittest.mock import Mock
 
 import pytest
@@ -8,10 +9,12 @@ from langchain_core.vectorstores import VectorStore
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
 
+from archivist.agent.grading import RelevanceGrade
 from archivist.agent.nodes import (
     DECISION_SYSTEM_PROMPT,
     collect_results,
     create_decision_node,
+    create_grading_node,
 )
 from archivist.agent.state import AgentState
 from archivist.agent.tools import create_retriever_tool
@@ -252,3 +255,92 @@ def test_decision_node_propagates_model_errors():
         decide(state)
 
     model.invoke.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "expected_indices"),
+    [
+        ((True, True), [0, 1]),
+        ((True, False), [0]),
+        ((False, False), []),
+    ],
+    ids=["all-relevant", "partly-relevant", "none-relevant"],
+)
+def test_grading_node_preserves_pairs(verdicts, expected_indices):
+    first = Document(
+        page_content="First.",
+        metadata={"source": "first.pdf", "page": 2},
+    )
+    second = Document(
+        page_content="Second.",
+        metadata={"source": "second.epub", "section": "chapter.xhtml"},
+    )
+    pairs = [(first, 0.2), (second, 0.7)]
+    before = list(pairs)
+    grader = Mock(spec=Runnable)
+    grader.invoke.side_effect = [
+        RelevanceGrade(relevant=value, reason="Example reason.") for value in verdicts
+    ]
+    node = create_grading_node(grader)
+    state: AgentState = {
+        "question": "Original question?",
+        "query": "rewritten query",
+        "messages": [],
+        "retrieved": pairs,
+    }
+
+    update = node(state)
+
+    assert update == {"retrieved": [before[index] for index in expected_indices]}
+    assert state["retrieved"] == before
+    assert state["query"] == "rewritten query"
+    assert grader.invoke.call_count == 2
+
+    for kept, index in zip(update["retrieved"], expected_indices, strict=True):
+        assert kept[0] is before[index][0]
+
+    for call, (chunk, _) in zip(grader.invoke.call_args_list, before, strict=True):
+        payload = json.loads(call.args[0][1][1])
+        assert payload == {
+            "question": "Original question?",
+            "passage": chunk.page_content,
+        }
+
+
+def test_grading_node_skips_grader_for_empty_results():
+    grader = Mock(spec=Runnable)
+    node = create_grading_node(grader)
+    state: AgentState = {
+        "question": "Question?",
+        "messages": [],
+        "retrieved": [],
+    }
+
+    assert node(state) == {"retrieved": []}
+    grader.invoke.assert_not_called()
+
+
+@pytest.mark.parametrize("completed", [0, 1], ids=["first-call", "second-call"])
+def test_grading_node_preserves_input_on_failure(completed):
+    pairs = [
+        (Document(page_content="One.", metadata={"source": "one.md"}), 0.2),
+        (Document(page_content="Two.", metadata={"source": "two.md"}), 0.3),
+    ]
+    before = list(pairs)
+    grader = Mock(spec=Runnable)
+    grader.invoke.side_effect = [
+        RelevanceGrade(relevant=True, reason="Useful evidence.")
+    ] * completed + [RuntimeError("Grader unavailable")]
+    node = create_grading_node(grader)
+    state: AgentState = {
+        "question": "Question?",
+        "messages": [],
+        "retrieved": pairs,
+    }
+
+    with pytest.raises(RuntimeError, match="Grader unavailable"):
+        node(state)
+
+    assert state["retrieved"] == before
+    assert state["messages"] == []
+    assert grader.invoke.call_count == completed + 1
