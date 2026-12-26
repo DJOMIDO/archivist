@@ -524,7 +524,37 @@ no cross-process locking. These limits are documented in README and AGENTS.
     - [x] Route collection through the required relevance grader and preserve both decision branches
     - [x] Verify mixed/all-rejected/empty search results replace old retrieval state in graph tests
   - [x] Verify the integrated decision/retrieval/grading graph against the local model
-- [ ] Query rewrite node + loop with a retry limit
+- [x] Query rewrite node + loop with a retry limit
+  - [x] Verify standalone structured query rewriting from a question and previous search queries
+  - [x] Extract the rewrite schema/prompt and dependency-injected rewrite helper
+  - [x] Test rewrite payloads, normalization, strict validation, and error propagation offline
+    - [x] Verify prompt/payload fidelity, prior-query preservation, typed output, and whitespace normalization
+    - [x] Verify nonblank/type/field validation and propagation of rewriter failures
+  - [x] Verify a standalone bounded rewrite-counter loop, including a zero limit
+  - [x] Add rewrite state/node and configurable per-turn retry limits
+    - [x] Add a nonnegative `agent_max_rewrites` setting (default 2) and optional per-turn `rewrite_count` state
+    - [x] Test nonnegative limits, negative rejection, and environment overrides
+    - [x] Verify a standalone per-turn initializer resetting query/results/count without input mutation
+    - [x] Extract the initializer into `agent/nodes.py` and test history/state preservation
+      - [x] Extract `prepare_turn` and verify unchanged smoke output
+      - [x] Test fresh/stale search-state initialization and history/input preservation
+    - [x] Wire initialization before decision and verify graph-level stale-state reset
+    - [x] Verify a rewritten query becomes a fresh tool request and increments the rewrite counter
+    - [x] Extract `create_rewrite_node` using the latest AI search batch and fresh tool-call IDs
+    - [x] Test rewrite-node query extraction, count updates, input preservation, and failures
+      - [x] Verify single/batched search payloads, fresh request IDs, count increments, and input preservation
+      - [x] Verify invalid latest-message contexts are rejected without calling the rewriter
+      - [x] Verify rewrite failures preserve the input state and counter
+  - [x] Integrate bounded retry routing and test success/exhaustion/failure paths offline
+    - [x] Verify/extract a router that rewrites only empty results while budget remains
+    - [x] Test retry-budget boundaries, zero/over-limit counts, and invalid router limits
+    - [x] Wire grading through rewrite/finish routing and return rewritten calls directly to tools
+    - [x] Give the graph an execution-step budget derived from its rewrite limit
+    - [x] Test successful retry/early stop, exhaustion/zero limits, and failure paths in the compiled graph
+      - [x] Verify rejection followed by one successful retry stops early with exact query ordering
+      - [x] Verify empty/all-rejected searches exhaust limits zero/one/two/six with matching fresh call IDs
+      - [x] Verify retry-stage failures propagate and stop further searches
+  - [x] Verify real-model rewriting inside the graph after a scripted initial retrieval miss
 - [ ] Answer generation node with citations
 - [ ] Multi-turn memory via checkpointer (thread id per session)
 - [ ] CLI: `archivist chat`
@@ -586,6 +616,165 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2026-12-26** — Complete the bounded query-rewrite checkpoint. The owner
+  verified the real-model graph with a mock store returning an initial miss:
+  greetings perform zero rewrites; the document question rewrites once, searches
+  again, and retains one passage with matching AI/tool message pairs. This
+  confirms integration, not improved semantic retrieval quality. The prior full
+  checks pass with 416 offline tests and Ruff lint/format (118 files); the final
+  smoke-script change is checked separately. Grounded generation and persistent
+  multi-turn chat remain pending.
+
+- **2026-12-26** — The owner verified eighteen graph cases, including
+  retry-stage rewrite/search/grading failures that propagate without later work.
+  Full checks pass with 416 offline tests, Ruff lint, and formatting for 118
+  Python files. Success, exhaustion, zero limits, and failure paths are covered.
+  Next adapt the existing local-model smoke to return no passages on the first
+  search and one passage on the retry, confirming real-model rewriting inside
+  the graph. User final smoke verification is pending before rewrite closeout.
+
+- **2026-12-26** — The owner verified fifteen graph cases, including all
+  eight empty/all-rejected exhaustion combinations at limits zero/one/two/six.
+  Exact search sequences, counts, and fresh matching call IDs pass. Next test
+  failures in rewrite, retried search, and retried grading, verifying exceptions
+  propagate without later work. User failure-test verification is pending.
+
+- **2026-12-25** — The owner verified seven graph cases, including a
+  rejected passage followed by one successful rewrite/search and early stop.
+  Next test exhaustion for empty and all-rejected searches at rewrite limits
+  zero/one/two/six, checking exact search sequences, counts, and unique matching
+  tool-call/result IDs. Assistant offline checks pass all eight new cases;
+  user verification is pending.
+
+- **2026-12-25** — The owner verified six baseline graph cases after
+  bounded-loop wiring and caller updates. Next add a successful-retry case:
+  reject the first retrieved passage, rewrite once, retain the second passage,
+  and stop before spending the remaining budget. Assistant offline verification
+  passes exact query order, count/history updates, and one decision call;
+  user integration-test verification is pending.
+
+- **2026-12-25** — The owner verified all ten retry-router cases. Next
+  close the graph loop from grading through rewrite back to tools, keeping
+  preparation outside the cycle. Require explicit rewriter/max-rewrites inputs
+  and update existing callers (baseline tests use zero retries). Set an explicit
+  graph step budget of `10 + 4 * max_rewrites` for the current topology; assistant
+  offline exhaustion checks pass for zero/two/six rewrites with one initial
+  search plus the configured additional searches. User integration is pending.
+
+- **2026-12-25** — The owner verified the retry-router smoke: useful
+  passages finish retrieval, empty results rewrite while budget remains, and
+  exhausted/zero budgets finish. Next test below/at/above-limit counts and
+  rejection of negative, boolean, float, or string limits in the core router.
+  User router tests are pending before graph-loop wiring.
+
+- **2026-12-25** — The owner verified twenty-nine targeted node cases,
+  including rewrite request/validation failures with unchanged state/count.
+  Next introduce a pure retry router returning rewrite/finish labels: finish
+  when relevant passages exist or the rewrite budget is exhausted, otherwise
+  rewrite. Router limits must be nonnegative integers; user smoke verification
+  and router tests remain pending before closing the graph loop.
+
+- **2026-12-25** — The owner verified twenty-seven targeted node cases,
+  including rejected missing-AI, latest-direct-reply, and wrong-tool contexts
+  without a rewriter call or state mutation. Next test request failures and
+  invalid rewritten queries after valid search context, preserving the original
+  query/results/history/count and returning no partial update.
+
+- **2026-12-25** — The owner verified twenty-four targeted node cases,
+  including single/multiple search-query extraction, one-step count updates,
+  fresh request IDs, exact rewrite payloads, and input preservation. Next reject
+  missing AI context, a latest direct reply after an older search, and wrong-tool
+  requests without invoking the rewriter. User rejection tests are pending.
+
+- **2026-12-25** — The owner verified the imported rewrite-node smoke after
+  restoring its standard-library/LangChain imports. Begin offline cases for
+  one/multiple prior search queries, count increments, fresh request IDs, exact
+  rewrite payloads, and preservation of the input state. User tests and failure
+  coverage remain pending before bounded routing integration.
+
+- **2026-12-25** — The owner verified a scripted rewrite becomes a fresh
+  search request with a one-step count update. Next extract the rewrite node:
+  read search wording from the latest AI message, validate the rewritten query,
+  clear retrieval results, increment the counter, and append a fresh tool-call
+  request. Routing will enforce the budget; user node verification is pending.
+
+- **2026-12-25** — The owner verified six graph cases after adding the
+  per-turn initializer, including stale-state reset on a direct reply with
+  preserved history. Next demonstrate turning one validated rewritten query
+  into a fresh search tool call and a one-step count update, before extracting
+  the rewrite node and adding bounded loop routing. User verification is pending.
+
+- **2026-12-25** — The owner verified twenty-two targeted node cases,
+  including fresh/stale per-turn initialization and deep input/history
+  preservation. Next route START through `prepare_turn` before decision,
+  with a graph-level direct-reply case proving stale query/results/count
+  reset even when retrieval is bypassed. User integration verification is pending.
+
+- **2026-12-25** — The owner verified the turn-reset smoke through the
+  imported project initializer with unchanged output. Next test fresh and
+  stale search-state inputs with multi-message history, checking the exact
+  reset update and preservation of the original state. User tests and graph
+  entry wiring remain pending.
+
+- **2026-12-25** — The owner verified the standalone initializer returns
+  a current-question query, empty retrieval results, and zero rewrite count;
+  the original count remains unchanged. Next move `prepare_turn` into the
+  project node module and update the smoke import before adding tests and
+  wiring it as the graph entry node.
+
+- **2026-12-25** — The owner verified seven configuration tests, including
+  zero/two rewrite limits, negative rejection, and environment overrides. Next
+  demonstrate a per-turn initializer returning a fresh question-derived query,
+  empty retrieval results, and zero rewrite count while preserving message
+  history and leaving its input state unchanged. User initializer verification
+  is pending; graph wiring will follow node extraction/tests.
+
+- **2026-12-25** — The owner verified the settings default of two after
+  adding the rewrite limit, optional state counter, and environment example.
+  Next add config cases for limits zero/two, rejected negative limits, and
+  environment overrides. Per-turn counter initialization and rewrite-node
+  integration remain pending.
+
+- **2026-12-25** — The owner verified the standalone loop at rewrite limits
+  zero and two. Next add `agent_max_rewrites` to settings (default 2, zero
+  disables additional searches) and optional `rewrite_count` to graph state.
+  The limit counts additional rewrite/search rounds after the initial retrieval;
+  the graph will initialize the counter for each turn. Config/state integration
+  and validation tests remain pending.
+
+- **2026-12-25** — The owner verified all eight offline rewrite-function
+  cases, including empty/blank/type/field validation and request-error
+  propagation. Next demonstrate a standalone bounded graph loop with a
+  rewrite counter and limits of zero/two before introducing configurable
+  per-turn retries in the RAG graph. User loop verification is pending.
+
+- **2026-12-25** — The owner verified both initial offline rewrite cases
+  (2 passed), covering typed output, whitespace normalization, prompt/payload
+  fidelity, Unicode questions, and prior-query list preservation. Next reject
+  empty/blank/non-string/missing/extra-field outputs and propagate rewriter
+  request failures before adding rewrite state and bounded routing.
+
+- **2026-12-25** — The owner verified the reusable rewrite function against
+  the local model, receiving `unchanged files ingestion handling` for the
+  unchanged-file question. Begin offline cases for prompt/payload fidelity,
+  prior-query list preservation, typed output, and whitespace normalization.
+  User test verification and failure cases are pending.
+
+- **2026-12-25** — The owner verified the standalone real-model query-rewrite
+  smoke as expected. Next extract the strict nonblank query schema, prompt,
+  and dependency-injected `rewrite_query` into `agent/rewriting.py`, leaving
+  model setup in the script. Assistant offline checks cover payload fidelity,
+  whitespace normalization, and preservation of the prior-query list; user
+  module verification is pending.
+
+- **2026-12-25** — Verified relevance checkpoint commit `33199f4` and a
+  clean tracked M4 branch before this roadmap update. Begin bounded query
+  rewriting with a standalone structured query generated from the original
+  question and prior search wording. The strict nonblank query schema and
+  wrapper construction pass offline; user real-model verification is pending.
+  Rewriting must preserve the question and does not establish improved recall
+  without subsequent retrieval/evaluation.
 
 - **2026-12-25** — Complete the relevance-grading checkpoint. The owner
   verified the integrated real-model graph: the greeting bypasses retrieval

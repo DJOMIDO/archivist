@@ -7,20 +7,20 @@ from langchain_core.vectorstores import VectorStore
 
 from archivist.agent.grading import RelevanceGrade
 from archivist.agent.graph import build_agent_graph
+from archivist.agent.rewriting import RewrittenQuery
 from archivist.agent.tools import create_retriever_tool
 from archivist.config import Settings
 from archivist.qa import get_chat_model
 
 settings = Settings()
 store = Mock(spec=VectorStore)
-store.similarity_search_with_score.return_value = [
-    (
-        Document(
-            page_content="Unchanged files are skipped during ingestion.",
-            metadata={"source": "notes.md"},
-        ),
-        0.2,
-    )
+chunk = Document(
+    page_content="Unchanged files are skipped during ingestion.",
+    metadata={"source": "notes.md"},
+)
+store.similarity_search_with_score.side_effect = [
+    [],
+    [(chunk, 0.2)],
 ]
 search = create_retriever_tool(store, k=settings.retrieval_top_k)
 
@@ -38,7 +38,18 @@ grader = llm.with_structured_output(
     method="json_schema",
     strict=True,
 ).bind(max_tokens=256)
-graph = build_agent_graph(model, search, grader)
+rewriter = llm.with_structured_output(
+    RewrittenQuery,
+    method="json_schema",
+    strict=True,
+).bind(max_tokens=256)
+graph = build_agent_graph(
+    model,
+    search,
+    grader,
+    rewriter,
+    max_rewrites=settings.agent_max_rewrites,
+)
 
 try:
     for question in (
@@ -56,5 +67,6 @@ try:
         print("Messages:", [message.type for message in result["messages"]])
         print("Retrieved:", len(result["retrieved"]))
         print("Last message:", result["messages"][-1].content)
+        print("Rewrites:", result["rewrite_count"])
 finally:
     wait_for_all_tracers()

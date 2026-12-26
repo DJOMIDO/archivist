@@ -12,3 +12,4 @@ class AgentState(MessagesState):
     question: str
     query: NotRequired[str]
     retrieved: NotRequired[list[tuple[Document, float]]]
+    rewrite_count: NotRequired[int]

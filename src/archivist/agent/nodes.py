@@ -1,12 +1,14 @@
 """State-update nodes for the RAG agent."""
 
 from collections.abc import Callable
+from uuid import uuid4
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 
 from archivist.agent.grading import grade_relevance
+from archivist.agent.rewriting import rewrite_query
 from archivist.agent.state import AgentState
 
 DECISION_SYSTEM_PROMPT = (
@@ -72,3 +74,58 @@ def create_grading_node(
         return {"retrieved": kept}
 
     return grade_documents
+
+
+def prepare_turn(state: AgentState) -> dict[str, object]:
+    """Reset per-turn search state while preserving conversation history."""
+    return {
+        "query": state["question"],
+        "retrieved": [],
+        "rewrite_count": 0,
+    }
+
+
+def create_rewrite_node(
+    rewriter: Runnable,
+) -> Callable[[AgentState], dict[str, object]]:
+    """Build a node that rewrites the latest search batch and schedules a retry."""
+
+    def rewrite(state: AgentState) -> dict[str, object]:
+        previous_request = next(
+            (
+                message
+                for message in reversed(state["messages"])
+                if isinstance(message, AIMessage)
+            ),
+            None,
+        )
+        if previous_request is None or not previous_request.tool_calls:
+            raise ValueError("Expected a previous search tool call")
+        if any(
+            call["name"] != "search_documents" for call in previous_request.tool_calls
+        ):
+            raise ValueError("Expected only search_documents tool calls")
+
+        previous_queries = [
+            call["args"]["query"] for call in previous_request.tool_calls
+        ]
+        result = rewrite_query(state["question"], previous_queries, rewriter)
+        request = AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": "search_documents",
+                    "args": {"query": result.query},
+                    "id": uuid4().hex,
+                    "type": "tool_call",
+                }
+            ],
+        )
+        return {
+            "query": result.query,
+            "retrieved": [],
+            "rewrite_count": state["rewrite_count"] + 1,
+            "messages": [request],
+        }
+
+    return rewrite

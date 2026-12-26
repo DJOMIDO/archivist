@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from unittest.mock import Mock
 
 import pytest
@@ -8,6 +9,7 @@ from langchain_core.runnables import Runnable
 from langchain_core.vectorstores import VectorStore
 from langgraph.graph import END, START, StateGraph
 from langgraph.prebuilt import ToolNode
+from pydantic import ValidationError
 
 from archivist.agent.grading import RelevanceGrade
 from archivist.agent.nodes import (
@@ -15,7 +17,10 @@ from archivist.agent.nodes import (
     collect_results,
     create_decision_node,
     create_grading_node,
+    create_rewrite_node,
+    prepare_turn,
 )
+from archivist.agent.rewriting import RewrittenQuery
 from archivist.agent.state import AgentState
 from archivist.agent.tools import create_retriever_tool
 
@@ -344,3 +349,198 @@ def test_grading_node_preserves_input_on_failure(completed):
     assert state["retrieved"] == before
     assert state["messages"] == []
     assert grader.invoke.call_count == completed + 1
+
+
+@pytest.mark.parametrize("with_old_state", [False, True], ids=["fresh", "stale"])
+def test_prepare_turn_resets_search_state_and_preserves_input(with_old_state):
+    state: AgentState = {
+        "question": "New question",
+        "messages": [
+            HumanMessage(content="Old question"),
+            AIMessage(content="Old answer"),
+            HumanMessage(content="New question"),
+        ],
+    }
+    if with_old_state:
+        state.update(
+            {
+                "query": "old query",
+                "retrieved": [
+                    (
+                        Document(
+                            page_content="Old.",
+                            metadata={"source": "old.md"},
+                        ),
+                        0.8,
+                    )
+                ],
+                "rewrite_count": 2,
+            }
+        )
+    before = deepcopy(state)
+
+    update = prepare_turn(state)
+
+    assert update == {
+        "query": "New question",
+        "retrieved": [],
+        "rewrite_count": 0,
+    }
+    assert state == before
+
+
+@pytest.mark.parametrize(
+    ("count", "previous_queries"),
+    [
+        (0, ["file processing"]),
+        (1, ["file processing", "unchanged documents"]),
+    ],
+    ids=["first-rewrite", "second-rewrite"],
+)
+def test_rewrite_node_builds_request_and_preserves_input(count, previous_queries):
+    previous_request = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "search_documents",
+                "args": {"query": query},
+                "id": f"previous-{index}",
+                "type": "tool_call",
+            }
+            for index, query in enumerate(previous_queries)
+        ],
+    )
+    tool_results = [
+        ToolMessage(
+            content="No results.",
+            name="search_documents",
+            tool_call_id=call["id"],
+            artifact=[],
+        )
+        for call in previous_request.tool_calls
+    ]
+    state: AgentState = {
+        "question": "Original question?",
+        "query": "stale state query",
+        "messages": [
+            HumanMessage(content="Original question?"),
+            previous_request,
+            *tool_results,
+        ],
+        "retrieved": [],
+        "rewrite_count": count,
+    }
+    before = deepcopy(state)
+    rewriter = Mock(spec=Runnable)
+    rewriter.invoke.return_value = RewrittenQuery(query="new query")
+
+    update = create_rewrite_node(rewriter)(state)
+
+    assert update["query"] == "new query"
+    assert update["retrieved"] == []
+    assert update["rewrite_count"] == count + 1
+    assert len(update["messages"]) == 1
+    request = update["messages"][0]
+    assert isinstance(request, AIMessage)
+    assert len(request.tool_calls) == 1
+    call = request.tool_calls[0]
+    assert call["name"] == "search_documents"
+    assert call["args"] == {"query": "new query"}
+    assert call["id"]
+    assert call["id"] not in {item["id"] for item in previous_request.tool_calls}
+    assert state == before
+
+    rewriter.invoke.assert_called_once()
+    payload = json.loads(rewriter.invoke.call_args.args[0][1][1])
+    assert payload == {
+        "question": "Original question?",
+        "previous_queries": previous_queries,
+    }
+
+
+@pytest.mark.parametrize("case", ["no-ai", "latest-direct", "wrong-tool"])
+def test_rewrite_node_rejects_invalid_context(case):
+    previous_request = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": ("other_tool" if case == "wrong-tool" else "search_documents"),
+                "args": {"query": "old query"},
+                "id": "old-search",
+                "type": "tool_call",
+            }
+        ],
+    )
+    if case == "no-ai":
+        messages = []
+    elif case == "latest-direct":
+        messages = [previous_request, AIMessage(content="Direct reply")]
+    else:
+        messages = [previous_request]
+
+    state: AgentState = {
+        "question": "Question?",
+        "messages": messages,
+        "retrieved": [],
+        "rewrite_count": 0,
+    }
+    before = deepcopy(state)
+    rewriter = Mock(spec=Runnable)
+    node = create_rewrite_node(rewriter)
+
+    with pytest.raises(ValueError, match="Expected"):
+        node(state)
+
+    rewriter.invoke.assert_not_called()
+    assert state == before
+
+
+@pytest.mark.parametrize(
+    "invalid_query",
+    [False, True],
+    ids=["request-error", "invalid-query"],
+)
+def test_rewrite_node_preserves_state_on_failure(invalid_query):
+    previous_request = AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "name": "search_documents",
+                "args": {"query": "old query"},
+                "id": "old-search",
+                "type": "tool_call",
+            }
+        ],
+    )
+    state: AgentState = {
+        "question": "Question?",
+        "messages": [
+            previous_request,
+            ToolMessage(
+                content="No results.",
+                name="search_documents",
+                tool_call_id="old-search",
+                artifact=[],
+            ),
+        ],
+        "query": "old query",
+        "retrieved": [
+            (Document(page_content="Old.", metadata={"source": "old.md"}), 0.8)
+        ],
+        "rewrite_count": 1,
+    }
+    before = deepcopy(state)
+    rewriter = Mock(spec=Runnable)
+    if invalid_query:
+        rewriter.invoke.return_value = {"query": "   "}
+        error_type = ValidationError
+    else:
+        rewriter.invoke.side_effect = RuntimeError("Rewriter unavailable")
+        error_type = RuntimeError
+    node = create_rewrite_node(rewriter)
+
+    with pytest.raises(error_type):
+        node(state)
+
+    rewriter.invoke.assert_called_once()
+    assert state == before
