@@ -48,6 +48,7 @@ graph = build_agent_graph(
     search,
     grader,
     rewriter,
+    llm,
     max_rewrites=settings.agent_max_rewrites,
 )
 
@@ -68,5 +69,7 @@ try:
         print("Retrieved:", len(result["retrieved"]))
         print("Last message:", result["messages"][-1].content)
         print("Rewrites:", result["rewrite_count"])
+        answer = result["answer"]
+        print("References:", answer.references if answer is not None else [])
 finally:
     wait_for_all_tracers()

@@ -4,12 +4,14 @@ from collections.abc import Callable
 from uuid import uuid4
 
 from langchain_core.documents import Document
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 
 from archivist.agent.grading import grade_relevance
 from archivist.agent.rewriting import rewrite_query
 from archivist.agent.state import AgentState
+from archivist.qa import answer_question
 
 DECISION_SYSTEM_PROMPT = (
     "You are Archivist, a document assistant. For questions about the user's "
@@ -77,11 +79,12 @@ def create_grading_node(
 
 
 def prepare_turn(state: AgentState) -> dict[str, object]:
-    """Reset per-turn search state while preserving conversation history."""
+    """Reset per-turn RAG state while preserving conversation history."""
     return {
         "query": state["question"],
         "retrieved": [],
         "rewrite_count": 0,
+        "answer": None,
     }
 
 
@@ -129,3 +132,19 @@ def create_rewrite_node(
         }
 
     return rewrite
+
+
+def create_generation_node(
+    llm: BaseChatModel,
+) -> Callable[[AgentState], dict[str, object]]:
+    """Build a node that answers from filtered passages and records citations."""
+
+    def generate(state: AgentState) -> dict[str, object]:
+        chunks = [chunk for chunk, _ in state["retrieved"]]
+        answer = answer_question(state["question"], chunks, llm)
+        return {
+            "answer": answer,
+            "messages": [AIMessage(content=answer.text)],
+        }
+
+    return generate

@@ -555,7 +555,20 @@ no cross-process locking. These limits are documented in README and AGENTS.
       - [x] Verify empty/all-rejected searches exhaust limits zero/one/two/six with matching fresh call IDs
       - [x] Verify retry-stage failures propagate and stop further searches
   - [x] Verify real-model rewriting inside the graph after a scripted initial retrieval miss
-- [ ] Answer generation node with citations
+- [x] Answer generation node with citations
+  - [x] Verify standalone reuse of `answer_question` with filtered passages, page citations, and empty-context refusal
+  - [x] Add answer state/reset behavior and a dependency-injected generation node
+    - [x] Add optional nullable `Answer` state and clear it at each turn, with stale-answer regression coverage
+    - [x] Extract `create_generation_node` to return an Answer and one AI message from filtered passages
+  - [x] Test filtered-context isolation, citation mapping, refusal, and generation failures offline
+    - [x] Verify raw tool artifacts are excluded from generation input and citations map to filtered passages
+    - [x] Verify zh/en empty-context refusal skips the model and generation failures preserve input state
+  - [x] Integrate generation after retrieval finishes and verify the local-model graph
+    - [x] Add a required answer-model dependency and route retrieval finish through generation
+    - [x] Update graph callers/tests for the final AI answer and verify end-to-end citations/refusal
+      - [x] Update all eighteen baseline graph cases for the answer-model dependency and final message
+      - [x] Verify filtered passage renumbering/citations and all-filtered no-model refusal end to end
+      - [x] Verify generation failure propagates from the compiled graph
 - [ ] Multi-turn memory via checkpointer (thread id per session)
 - [ ] CLI: `archivist chat`
 - [ ] Re-run M2 eval and compare with M1/M3
@@ -616,6 +629,82 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2026-12-26** — Complete the grounded-generation checkpoint. The owner
+  verified thirty-three node and twenty-one graph cases plus the real-model
+  rewrite/retrieve/grade/generate smoke with a note citation. Full checks pass
+  with 423 offline tests, Ruff lint, and formatting for 119 Python files.
+  Generation consumes filtered passages, records Answer/citations, appends one
+  AI message, refuses empty context without calling the model, and propagates
+  failures. Each turn clears stale answers; greetings remain direct replies
+  with no document Answer. Persistent conversation state, CLI chat, and the M4
+  evaluation comparison remain pending; general factual/citation accuracy is
+  not established by these integration checks.
+
+- **2026-12-26** — The owner verified twenty graph cases, including
+  filtered passage renumbering to citation [1], retained PDF page references,
+  and all-filtered refusal without a generation-model call. Next verify that
+  an answer-model failure after successful retrieval/grading propagates out
+  of the compiled graph; user final boundary-test verification is pending.
+
+- **2026-12-26** — The owner verified all eighteen updated baseline graph
+  cases with the final answer message. Next add end-to-end answer/refusal cases:
+  discard the first raw passage, map final citation [1] to the retained PDF page,
+  and refuse without a model call when both passages are filtered out. Raw tool
+  artifacts remain available for tracing. User answer-level tests are pending.
+
+- **2026-12-26** — The owner verified the real-model graph now produces
+  a cited final AI answer after one rewrite: the retained note supports the
+  unchanged-file answer and maps to `notes.md`; greetings bypass retrieval and
+  have no references. Next update existing graph tests with an independent fake
+  answer-model fixture and final-message assertions. All eighteen adjusted
+  baseline cases pass in a temporary test copy; user repository-test updates
+  and end-to-end generation boundary coverage remain pending.
+
+- **2026-12-26** — Rechecked all thirty-three node tests successfully,
+  including no-model Chinese/English refusal and generation-error propagation
+  with unchanged input. Next require a plain answer chat model in the graph,
+  route retrieval finish through generation, and update the real-model smoke.
+  Assistant in-memory graph checks pass direct replies, cited answers, exhausted
+  refusal, and retry-then-answer paths. Existing graph test arguments/message
+  assertions must then be updated for the final AI message; user integration
+  verification is pending.
+
+- **2026-12-26** — The owner verified thirty targeted node cases,
+  including generation-input isolation from raw discarded tool artifacts,
+  original-question use, filtered citation/page mapping, one AI message update,
+  and input preservation. Next test Chinese/English empty-context refusal
+  without model invocation plus generation-error propagation without partial
+  answer/history updates. User boundary-test verification is pending.
+
+- **2026-12-26** — The owner verified the generation-node smoke with a
+  cited Answer and empty-context refusal. Next add a node test using a public
+  chat-model-start callback to inspect actual prompt messages, exclude discarded
+  raw tool content, preserve the original question, map the filtered passage's
+  citation/page, and leave the input state unchanged. User test verification
+  is pending.
+
+- **2026-12-26** — The owner verified forty-seven node/graph cases after
+  adding nullable answer state and stale-answer reset coverage. Next extract
+  `create_generation_node`, receiving a plain chat model and reusing
+  `qa.answer_question` with only filtered state passages. The node returns an
+  Answer plus one AI message, including the existing empty-context refusal.
+  User node-smoke verification is pending.
+
+- **2026-12-26** — The owner verified the standalone generation smoke:
+  a scripted cited answer maps to PDF page 2 and empty context returns refusal
+  without references. Next add an optional nullable `Answer` field to graph
+  state and clear it in `prepare_turn`, extending existing initializer and
+  graph reset tests to prevent old answer leakage while preserving history.
+  User state/reset verification is pending.
+
+- **2026-12-26** — Verified rewrite checkpoint commit `6eb5313` and a clean
+  tracked M4 branch before this roadmap update. Begin grounded generation by
+  reusing `qa.answer_question`, `Answer`, and existing citation mapping. First
+  demonstrate filtered document/distance inputs, a page-aware citation, and
+  empty-context refusal with a scripted chat model. Generation will consume
+  filtered state passages rather than raw tool artifacts; user smoke
+  verification is pending.
 
 - **2026-12-26** — Complete the bounded query-rewrite checkpoint. The owner
   verified the real-model graph with a mock store returning an initial miss:

@@ -3,7 +3,9 @@ from copy import deepcopy
 from unittest.mock import Mock
 
 import pytest
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.documents import Document
+from langchain_core.language_models import FakeListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.runnables import Runnable
 from langchain_core.vectorstores import VectorStore
@@ -16,6 +18,7 @@ from archivist.agent.nodes import (
     DECISION_SYSTEM_PROMPT,
     collect_results,
     create_decision_node,
+    create_generation_node,
     create_grading_node,
     create_rewrite_node,
     prepare_turn,
@@ -23,6 +26,7 @@ from archivist.agent.nodes import (
 from archivist.agent.rewriting import RewrittenQuery
 from archivist.agent.state import AgentState
 from archivist.agent.tools import create_retriever_tool
+from archivist.qa import Answer, Citation
 
 
 def test_collect_results_uses_only_latest_batch_in_order():
@@ -360,6 +364,7 @@ def test_prepare_turn_resets_search_state_and_preserves_input(with_old_state):
             AIMessage(content="Old answer"),
             HumanMessage(content="New question"),
         ],
+        "answer": Answer(text="Old answer", sources=["old.md"]),
     }
     if with_old_state:
         state.update(
@@ -385,6 +390,7 @@ def test_prepare_turn_resets_search_state_and_preserves_input(with_old_state):
         "query": "New question",
         "retrieved": [],
         "rewrite_count": 0,
+        "answer": None,
     }
     assert state == before
 
@@ -543,4 +549,104 @@ def test_rewrite_node_preserves_state_on_failure(invalid_query):
         node(state)
 
     rewriter.invoke.assert_called_once()
+    assert state == before
+
+
+def test_generation_node_uses_only_filtered_passages():
+    kept = Document(
+        page_content="Kept fact.",
+        metadata={"source": "notes.pdf", "page": 2},
+    )
+    discarded = Document(
+        page_content="DISCARDED_MARKER",
+        metadata={"source": "discarded.md"},
+    )
+    state: AgentState = {
+        "question": "Original question?",
+        "query": "rewritten query",
+        "messages": [
+            ToolMessage(
+                content="DISCARDED_MARKER",
+                name="search_documents",
+                tool_call_id="search-1",
+                artifact=[(discarded, 0.1), (kept, 0.2)],
+            )
+        ],
+        "retrieved": [(kept, 0.2)],
+    }
+    before = deepcopy(state)
+    handler = BaseCallbackHandler()
+    handler.on_chat_model_start = Mock()
+    llm = FakeListChatModel(
+        responses=["Kept fact. [1]"],
+        callbacks=[handler],
+    )
+
+    update = create_generation_node(llm)(state)
+
+    answer = update["answer"]
+    assert isinstance(answer, Answer)
+    assert answer.text == "Kept fact. [1]"
+    assert answer.sources == ["notes.pdf"]
+    assert answer.references == [Citation(source="notes.pdf", page=2)]
+    assert len(update["messages"]) == 1
+    assert isinstance(update["messages"][0], AIMessage)
+    assert update["messages"][0].content == answer.text
+    assert state == before
+
+    handler.on_chat_model_start.assert_called_once()
+    messages = handler.on_chat_model_start.call_args.args[1][0]
+    assert len(messages) == 2
+    assert messages[1].content == "Original question?"
+    assert "[1] (from notes.pdf, page 2)" in messages[0].content
+    assert "Kept fact." in messages[0].content
+    assert "DISCARDED_MARKER" not in messages[0].content
+    assert "discarded.md" not in messages[0].content
+
+
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("没有相关文档怎么办？", "你的文档里没有找到相关内容。"),
+        ("What do my documents say?", "I couldn't find this in your documents."),
+    ],
+)
+def test_generation_node_refuses_without_calling_model(question, expected):
+    state: AgentState = {
+        "question": question,
+        "messages": [AIMessage(content="Old answer")],
+        "retrieved": [],
+        "answer": Answer(text="Old answer", sources=["old.md"]),
+    }
+    before = deepcopy(state)
+    handler = BaseCallbackHandler()
+    handler.on_chat_model_start = Mock()
+    llm = FakeListChatModel(responses=[], callbacks=[handler])
+
+    update = create_generation_node(llm)(state)
+
+    assert update["answer"] == Answer(text=expected, sources=[])
+    assert update["messages"] == [AIMessage(content=expected)]
+    handler.on_chat_model_start.assert_not_called()
+    assert state == before
+
+
+def test_generation_node_preserves_state_on_failure(monkeypatch):
+    llm = FakeListChatModel(responses=["Unused"])
+    invoke = Mock(side_effect=RuntimeError("Generation failed"))
+    monkeypatch.setattr(FakeListChatModel, "invoke", invoke)
+    state: AgentState = {
+        "question": "Question?",
+        "messages": [],
+        "retrieved": [
+            (Document(page_content="Fact.", metadata={"source": "notes.md"}), 0.2)
+        ],
+        "answer": Answer(text="Old answer", sources=["old.md"]),
+    }
+    before = deepcopy(state)
+
+    with pytest.raises(RuntimeError, match="Generation failed"):
+        create_generation_node(llm)(state)
+
+    invoke.assert_called_once()
     assert state == before
