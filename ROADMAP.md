@@ -570,6 +570,18 @@ no cross-process locking. These limits are documented in README and AGENTS.
       - [x] Verify filtered passage renumbering/citations and all-filtered no-model refusal end to end
       - [x] Verify generation failure propagates from the compiled graph
 - [ ] Multi-turn memory via checkpointer (thread id per session)
+  - [x] Verify standalone in-memory message accumulation and thread isolation
+  - [x] Inject a checkpointer into the agent graph and test history plus per-turn resets
+    - [x] Accept an optional externally supplied checkpointer in the graph factory
+    - [x] Verify agent message accumulation/isolation without model-server calls
+    - [x] Register Answer/Citation in an explicit checkpoint serializer and test typed restoration
+      - [x] Verify standalone explicit-allowlist serialization of Answer and nested Citation
+      - [x] Extract the serializer factory and inject it into the memory saver
+      - [x] Test complete state restoration including documents, messages, answers, and citations
+    - [x] Test restored decision history and per-turn reset after a completed RAG turn
+    - [x] Verify agent thread isolation in model inputs and saved checkpoint histories
+  - [ ] Add SQLite checkpoint durability and verify complete agent-state round trips
+  - [ ] Verify grounded follow-up resolution using conversation history before grading/generation
 - [ ] CLI: `archivist chat`
 - [ ] Re-run M2 eval and compare with M1/M3
 
@@ -629,6 +641,66 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2027-01-02** — Complete the in-memory checkpoint foundation. The owner
+  verified three checkpoint cases covering typed state restoration, decision
+  history recovery with per-turn resets, and isolation of model inputs/saved
+  histories by thread. Full checks pass with 426 offline tests, Ruff lint, and
+  formatting for 123 Python files. The graph accepts an optional injected saver;
+  the explicit serializer registers Answer/Citation. This checkpoint does not
+  provide process-restart durability or establish grounded follow-up resolution;
+  SQLite persistence and semantic multi-turn behavior remain pending.
+
+- **2027-01-02** — The owner verified both checkpoint tests: typed state
+  restoration and a completed RAG turn followed by restored decision history
+  with reset transient fields. Next add thread-isolation regression coverage,
+  checking that session B receives only its own message and does not change
+  session A's saved history. User isolation-test verification is pending.
+
+- **2027-01-02** — Rechecked the complete serializer round-trip regression
+  (1 passed) and current tracked M4 worktree. Next test an actual checkpointed
+  RAG turn followed by a direct reply: restore saved message history into the
+  decision model, retain past messages, and reset query/results/answer/rewrite
+  count for the new turn. Assistant offline verification passes with the
+  explicit serializer; user graph-memory test verification is pending.
+
+- **2026-12-26** — The owner verified both serializer-factory and memory-
+  saver smokes. Next add a complete agent-state round-trip test covering Unicode
+  questions, query/count values, message IDs/types, Document text/metadata and
+  distance, and nested Answer/Citation types. Compare retrieved pair contents
+  through unpacking because msgpack normalizes tuple containers to lists.
+  User serialization regression verification is pending.
+
+- **2026-12-26** — The owner verified Answer/Citation typed restoration
+  through the explicit serializer allowlist. Next extract
+  `create_checkpoint_serializer` into `agent/checkpointing.py` and inject it
+  into the memory saver, leaving graph construction independent of serializer
+  setup. User factory/saver verification and regression tests are pending.
+
+- **2026-12-26** — The owner verified agent checkpoint message counts
+  two/four/two. Assistant full-RAG checks also restore history and reset old
+  per-turn data, but the default serializer warns that custom Answer/Citation
+  types are unregistered. Add an explicit allowlist for those two types before
+  full-state tests/SQLite persistence. A strict-mode serializer probe restores
+  Answer/Citation, Document, and message types successfully. Retrieved pair
+  containers normalize from tuples to lists; nodes already unpack both forms,
+  so round-trip tests will compare document/distance values. User serializer
+  smoke verification is pending.
+
+- **2026-12-26** — The owner verified the standalone in-memory checkpoint
+  smoke. Next inject an optional `BaseCheckpointSaver` into `build_agent_graph`
+  and pass it to compilation, preserving existing no-checkpointer callers.
+  Assistant offline agent checks produce message counts two/four/two for
+  repeated and isolated threads while resetting per-turn fields. User graph
+  injection verification is pending; typed full-state durability is next.
+
+- **2026-12-26** — Verified generation checkpoint commit `3e1b79f` and a
+  clean tracked M4 branch before this roadmap update. Begin conversation memory
+  with an offline `InMemorySaver` graph: each call supplies only a new message,
+  repeated thread IDs accumulate messages, and different threads are isolated.
+  Assistant verification passes; user smoke verification is pending. In-memory
+  checkpointing is the teaching prototype; SQLite durability and grounded
+  follow-up resolution remain required for the milestone.
 
 - **2026-12-26** — Complete the grounded-generation checkpoint. The owner
   verified thirty-three node and twenty-one graph cases plus the real-model

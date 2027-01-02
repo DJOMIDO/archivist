@@ -3,6 +3,7 @@
 from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import Runnable
 from langchain_core.tools import BaseTool
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
@@ -27,6 +28,7 @@ def build_agent_graph(
     answer_model: BaseChatModel,
     *,
     max_rewrites: int,
+    checkpointer: BaseCheckpointSaver | None = None,
 ) -> CompiledStateGraph:
     """Build a grounded RAG agent with bounded retrieval retries."""
     retry_route = create_retry_router(max_rewrites)
@@ -56,6 +58,6 @@ def build_agent_graph(
     builder.add_edge("generate", END)
 
     # Each retry executes rewrite, tools, collection, and grading.
-    return builder.compile().with_config(
+    return builder.compile(checkpointer=checkpointer).with_config(
         recursion_limit=10 + 4 * max_rewrites,
     )
