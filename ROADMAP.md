@@ -580,7 +580,14 @@ no cross-process locking. These limits are documented in README and AGENTS.
       - [x] Test complete state restoration including documents, messages, answers, and citations
     - [x] Test restored decision history and per-turn reset after a completed RAG turn
     - [x] Verify agent thread isolation in model inputs and saved checkpoint histories
-  - [ ] Add SQLite checkpoint durability and verify complete agent-state round trips
+  - [x] Add SQLite checkpoint durability and verify complete agent-state round trips
+    - [x] Add the SQLite saver dependency (resolved version 3.2.0)
+    - [x] Verify standalone message restoration across closed/reopened SQLite connections
+    - [x] Extract a path-injected SQLite saver context manager with explicit connection cleanup
+    - [x] Test parent-directory creation and connection closure on success/exception
+    - [x] Test full RAG state recovery and next-turn continuation through a fresh SQLite connection/graph
+    - [x] Verify standalone cross-process message restoration and thread isolation
+    - [x] Add cross-process persistence regression coverage
   - [ ] Verify grounded follow-up resolution using conversation history before grading/generation
 - [ ] CLI: `archivist chat`
 - [ ] Re-run M2 eval and compare with M1/M3
@@ -641,6 +648,56 @@ no cross-process locking. These limits are documented in README and AGENTS.
 ---
 
 ## Changelog
+
+- **2027-01-02** — Complete the SQLite checkpoint durability checkpoint.
+  The owner verified seven checkpoint cases; full checks pass with 430 offline
+  tests, Ruff lint, and formatting for 125 Python files. The context manager
+  creates parent directories, configures typed serialization, and closes on
+  success/failure. Complete RAG state restores across reopened connections and
+  graphs; subprocess tests confirm message durability and thread isolation.
+  Grounded semantic follow-up resolution, CLI chat, and the M4 evaluation
+  comparison remain pending.
+
+- **2027-01-02** — The owner verified independent-process restoration for
+  two messages in session A and isolation of session B. Next automate those
+  three subprocess invocations using the current interpreter, an isolated
+  temporary database/working directory, explicit arguments, and a timeout.
+  User process-persistence regression verification is pending.
+
+- **2027-01-02** — The owner verified six checkpoint cases, including
+  complete RAG state recovery and continuation through a new SQLite connection
+  and graph. Next run a small database-path/message script in independent
+  Python processes, checking saved history for the same thread and isolation
+  for another thread. User cross-process smoke verification is pending.
+
+- **2027-01-02** — The owner verified five checkpoint tests and the Ruff
+  multi-context correction. SQLite connection lifecycle coverage is complete.
+  Next test a completed cited RAG answer across closed/reopened database
+  connections and freshly compiled graphs, including typed Answer/Citation/
+  Document recovery and a subsequent direct reply with retained history and
+  reset transient fields. Assistant verification passes; user regression
+  verification and cross-process persistence remain pending.
+
+- **2027-01-02** — The owner verified SQLite restoration through the
+  imported context-manager factory and an automatically created nested path.
+  Next add lifecycle regressions proving the connection is usable inside
+  the context and closed after both success and an exception, with exception
+  propagation preserved. User lifecycle-test verification is pending.
+
+- **2027-01-02** — The owner verified standalone SQLite message restoration
+  across fresh connections/savers/graphs. Next extract `open_sqlite_checkpointer`
+  into the checkpoint module: create parent directories, use the registered
+  serializer, and close the connection on context exit. Assistant checks pass
+  nested-path restoration and closed-connection behavior; user helper smoke
+  and lifecycle/durability tests remain pending.
+
+- **2027-01-02** — Verified memory checkpoint commit `e1a30bf` and the
+  owner-added `langgraph-checkpoint-sqlite` dependency (locked to 3.2.0).
+  Begin SQLite durability with a temporary database and a new connection,
+  saver, and compiled graph for each call. Pass the explicit project serializer
+  through the SqliteSaver constructor and close each connection explicitly.
+  Assistant reconnect verification passes; user smoke and cross-process
+  durability checks remain pending.
 
 - **2027-01-02** — Complete the in-memory checkpoint foundation. The owner
   verified three checkpoint cases covering typed state restoration, decision

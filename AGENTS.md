@@ -106,6 +106,7 @@ These rules override any default "just write the code" behavior.
 | Default models     | Chat: `qwen/qwen3.5-9b` (Hub-selected MLX variant, tool calling; thinking off via `reasoning_effort="none"`; verify quantization for experiments). Embeddings: `text-embedding-qwen3-embedding-0.6b` (GGUF Q8, 1024-dim, instruction-aware queries). **Changing the embedding model requires rebuilding the index.** |
 | Vector store       | Chroma (local persistent) via `langchain-chroma`                        |
 | Document registry  | SQLite via standard-library `sqlite3` (M3; source path identifies each record) |
+| Agent checkpoints  | SQLite via `langgraph-checkpoint-sqlite` (M4), with an explicit serializer for `Answer` / `Citation`; separate from the document registry |
 | Loaders            | pypdf (PDF), docx2txt (DOCX), Beautiful Soup with `html.parser` (UTF-8 HTML), EbookLib + Beautiful Soup (EPUB); plain readers for MD/TXT |
 | Configuration      | pydantic-settings (typed settings from env / `.env`)                    |
 | CLI                | Typer                                                                   |
